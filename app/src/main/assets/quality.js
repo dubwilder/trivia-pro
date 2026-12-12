@@ -8,7 +8,10 @@ const Quality = (() => {
     first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
     single: 1, double: 2, triple: 3, dozen: 12, pair: 2, twice: 2, once: 1 };
   const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'or', 'in', 'on', 'at', 'to', 'for', 'by', 'with', 'from',
-    'is', 'are', 'was', 'de', 'la', 'le', 'el', 'von', 'van', 'der', 'du', 'des', 'di', 'da']);
+    'is', 'are', 'was', 'de', 'la', 'le', 'el', 'von', 'van', 'der', 'du', 'des', 'di', 'da',
+    // general category words that a question's wording can share with an answer without giving it away
+    'city', 'company', 'state', 'country', 'island', 'islands', 'river', 'lake', 'mount', 'band', 'team', 'club',
+    'inc', 'ltd', 'corporation', 'group', 'republic', 'kingdom', 'united']);
 
   // Lowercase, strip accents, split into words, and turn number words into digits.
   function words(text) {

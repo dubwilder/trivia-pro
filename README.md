@@ -47,19 +47,26 @@ same link. Install it again the same way; your scores and saved questions are ke
 Note: `app/debug.keystore` is a throwaway signing key for personal use, not a secret.
 
 ## Questions
-Fetched from Wikidata (the fact database behind Wikipedia), with no cap on how many:
-22 topics including capitals, currencies, continents, official languages, landmarks,
-mountains, paintings, classical music, albums, songs, TV series, video games, moons,
-Olympic host cities, architects, founders, film directors, film release years, books,
-food, chemistry and Nobel Prizes.
+Fetched from Wikidata (the fact database behind Wikipedia), with no cap on how many, across 44 topics:
+- Geography: capitals, continents, currencies, official languages, landmarks, mountains,
+  US state capitals, cities, islands
+- Music by decade: 80s, 90s and 2000s songs and albums (who released it, and what year)
+- Arts and entertainment: paintings, sculptures, classical music, musicals, albums, songs, bands,
+  TV series creators, TV networks, video games, film directors, film release years,
+  "which of these movies starred…", "which of these actors starred in…", books, fictional characters
+- Science and nature: moons, chemistry, Nobel Prizes, animal types
+- History and people: US presidents in order, founders, architects, Olympic host cities
+- Sports: athletes' sports, athletes' countries, stadiums, team cities
+- Business: products and their makers
+- Food and drink: dishes, cheeses, drinks
 - The app starts instantly with the questions saved on the device. It only downloads
   new questions when you press "Update questions" on the title screen; you can keep
   playing while it updates, and new questions are used as each topic arrives.
-  Until the first update, the game uses the 215 built-in questions.
+  All questions come from Wikidata: on a fresh install, press "Update questions" (with the
+  internet connected) before the first game.
 - Add a topic: one line in the TOPICS list in `app/src/main/assets/questions.js`.
 - Each game uses at most 2 questions from any one topic.
-- If Wikidata can't be reached, the game uses the saved questions, then the 215
-  built-in questions in `bank.js`.
+- Downloaded questions are saved on the device, so the game keeps working offline afterwards.
 - Wikidata is community-edited, so an occasional odd question is possible.
 - Crowd vote and Call Isaiah J. Milo are simulated.
 All music and sound effects are original, composed in `audio.js`; toggle them on the title screen.
@@ -88,9 +95,17 @@ Every question has a difficulty from 1 (almost everyone knows it) to 10 (expert)
 `app/src/main/assets/ladder.js` builds each game so question 1 is difficulty 1,
 question 15 is difficulty 10, and no question is ever easier than the one before:
 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 7, 8, 9, 9, 10.
-- Built-in questions: the number at the start of each line in `bank.js`.
-- Live Wikidata questions: based on how famous the subject is (how many Wikipedia
-  language editions cover it). Harder questions also get closer, more obscure wrong choices.
+- Each question's difficulty = how hard that kind of question is (e.g. "what year" questions
+  are harder than "which country") + how little known the subject is.
+- "Little known" is measured by how many Wikipedia language editions cover the subject, on an
+  absolute scale (so it doesn't depend on how many items a topic downloads). Kinds of things
+  that are covered by fewer editions overall (dishes, products, songs) use their own range.
+- Small fixed sets where every subject is well covered (countries, US states, Olympics,
+  presidents, elements, Nobel Prizes) are ranked within the set instead.
+- Harder questions also get closer, more obscure wrong choices (and closer years).
+- `node tools/difficulty-report.js` shows how a typical download spreads over the 10 levels.
+  The build checks that every level has questions from several topics, that subjects get less
+  famous as the level rises, and that games start with household names and end with expert ones.
 
 ## Question quality check
 Every question is checked by `app/src/main/assets/quality.js` before it can appear.
@@ -98,8 +113,6 @@ A question is rejected if it gives away its answer: the answer appears in the
 question (including number words, e.g. "seven-continent" for 7), or a word only the
 right answer has also appears in the question (e.g. "capital of Mexico" -> "Mexico City").
 Questions with duplicate or empty choices are rejected too.
-- Live Wikidata questions that fail are skipped automatically in the app.
-- Built-in questions are checked at build time: `node tools/check-questions.js`.
-  The GitHub build runs this first and stops if any built-in question fails, if any
-  difficulty level has too few questions, or if any of 4,500 simulated games
-  fails to get harder from question 1 to 15.
+The build runs `node tools/check-questions.js` first and stops if any Wikidata topic fails
+to build valid questions, if games don't climb in difficulty or repeat too soon, if question 1
+lacks variety, or if Isaiah J. Milo's confidence stops matching his accuracy.

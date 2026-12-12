@@ -20,10 +20,6 @@ const passes = (x) => {
   if (problems.length) console.warn('Skipped question: ' + x.q + ' (' + problems.join('; ') + ')');
   return !problems.length;
 };
-const builtin = () => BANK.map((line) => {
-  const [d, q, a, ...w] = line.split('|');
-  return { d: +d, q, a, w, src: 'built-in backup list' };
-}).filter(passes);
 
 // Questions are saved on the device and the app starts with the saved set straight away.
 // It only downloads from Wikidata when "Update questions" is pressed; new questions are
@@ -39,7 +35,7 @@ async function refresh(update) {
   if (saved.length) live = saved;
   if (!update) {
     status(saved.length ? `Ready: ${countText(saved)}, last updated ${cached.date}`
-                        : 'Using the built-in questions. Press "Update questions" to get fresh ones from Wikidata.');
+                        : 'No questions yet. Press "Update questions" to download them from Wikidata (needs internet).');
     return;
   }
 
@@ -65,13 +61,13 @@ async function refresh(update) {
     live = saved;
     status(`Couldn't reach Wikidata. Still using ${countText(saved)} from ${cached.date}`);
   } else {
-    status("Couldn't reach Wikidata. Using the built-in questions");
+    status("Couldn't reach Wikidata. Check the internet connection, then press \"Update questions\" again.");
   }
 }
 
 // 15 questions climbing from difficulty 1 to 10; recently seen ones are avoided.
 function pickGame() {
-  return Ladder.pick((live || []).filter(passes), builtin(), store.get('seen') || []);
+  return Ladder.pick((live || []).filter(passes), [], store.get('seen') || []);
 }
 
 function show(screen) {
@@ -81,8 +77,17 @@ function show(screen) {
 function start(newMode) {
   if (newMode) { mode = newMode; store.set('mode', mode); }
   busy = false; closeDialog(); stopTimer();
+  // All questions come from Wikidata, so there must be enough downloaded for a full climb.
+  const questions = pickGame();
+  if (questions.length < 15) {
+    show('title');
+    ask(refreshing ? 'Questions are still downloading. Please try again in a moment.'
+                   : 'There aren\'t enough questions yet. Press "Update questions" to download them from Wikidata (needs internet).',
+        [['OK', null]]);
+    return;
+  }
   Sound.start();
-  state = { questions: pickGame(), level: 0, lifelines: { half: true, crowd: true, phone: true }, timed: mode === 'timed' };
+  state = { questions, level: 0, lifelines: { half: true, crowd: true, phone: true }, timed: mode === 'timed' };
   $('timer').hidden = !state.timed;
   show('play');
   render();
