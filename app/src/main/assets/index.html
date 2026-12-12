@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who Wants to Be a Trivia Pro</title>
+<style>
+  :root { --bg:#0e2a27; --panel:#173d38; --line:#3f6f66; --text:#f4efe2; --amber:#ffb238; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font-family:sans-serif; font-size:1.7vw; }
+  section { position:fixed; inset:0; padding:4vh 4vw; display:flex; }
+  [hidden] { display:none !important; }
+  #title, #end { flex-direction:column; align-items:center; justify-content:center; gap:4vh; text-align:center; }
+  h1 { font-size:5vw; color:var(--amber); }
+  button { font:inherit; color:var(--text); background:var(--panel); border:.25vw solid var(--line); border-radius:.8vw; padding:2vh 2vw; cursor:pointer; }
+  button:focus { outline:.35vw solid #fff; outline-offset:.2vw; border-color:var(--amber); }
+  button:disabled { opacity:.3; }
+  #play { gap:3vw; }
+  main { flex:1; display:flex; flex-direction:column; justify-content:space-between; min-width:0; }
+  #tools { display:flex; gap:1vw; }
+  #walk { margin-left:auto; }
+  #level { color:var(--amber); margin-bottom:2vh; }
+  #question { font-size:2.8vw; line-height:1.3; }
+  #answers { display:grid; grid-template-columns:1fr 1fr; gap:2.5vh 1.5vw; }
+  .answer { display:flex; gap:1vw; align-items:center; text-align:left; min-height:13vh; }
+  .answer b { color:var(--amber); }
+  .answer.locked { background:var(--amber); color:#1b1b1b; }
+  .answer.locked b, .answer.right b, .answer.wrong b { color:inherit; }
+  .answer.right { background:#2f9e5b; color:#fff; }
+  .answer.wrong { background:#c4493d; color:#fff; }
+  .answer.gone span, .answer.gone b { visibility:hidden; }
+  #source { min-height:3vh; font-size:1.2vw; opacity:.7; }
+  .modes { display:flex; gap:2vw; }
+  .modes small { display:block; font-size:1.1vw; opacity:.7; margin-top:.6vh; }
+  #side { width:17vw; display:flex; flex-direction:column; justify-content:center; gap:2vh; }
+  #timer { position:relative; width:8vw; height:8vw; align-self:center; flex:none; }
+  #timer svg { width:100%; height:100%; transform:rotate(-90deg); }
+  #timer circle { fill:none; stroke-width:7; }
+  #timer .track { stroke:var(--panel); }
+  #timerRing { stroke:var(--amber); stroke-linecap:round; stroke-dasharray:276.46; transition:stroke-dashoffset .1s linear, stroke .3s; }
+  #timerText { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:2.8vw; font-weight:800; }
+  #timer.low #timerRing { stroke:#ff7a3d; }
+  #timer.urgent #timerRing, #timer.out #timerRing { stroke:#e5483b; }
+  #timer.urgent #timerText { color:#ff6b5e; animation:beat 1s ease-in-out infinite; }
+  #timer.out #timerText { color:#ff6b5e; }
+  @keyframes beat { 0%,100% { transform:scale(1); } 20% { transform:scale(1.18); } }
+  #ladder { list-style:none; width:100%; display:flex; flex-direction:column; justify-content:center; gap:.4vh; }
+  #ladder li { display:flex; justify-content:space-between; padding:.7vh 1vw; border-radius:.5vw; font-size:1.5vw; }
+  #ladder li span { opacity:.6; }
+  #ladder .safe { color:var(--amber); font-weight:bold; }
+  #ladder .done { opacity:.45; }
+  #ladder .now { background:var(--amber); color:#1b1b1b; }
+  #dialog { position:fixed; inset:0; background:rgba(4,15,13,.82); display:flex; align-items:center; justify-content:center; }
+  #dialog > div { background:var(--bg); border:.25vw solid var(--amber); border-radius:1.2vw; padding:5vh 3vw; max-width:70vw; text-align:center; }
+  #dialogText { font-size:2.2vw; margin-bottom:4vh; white-space:pre-wrap; }
+  #dialogButtons { display:flex; gap:1.5vw; justify-content:center; }
+  #spotlight { position:fixed; inset:0; overflow:hidden; background:rgba(3,10,9,.9); display:flex; flex-direction:column; align-items:center; justify-content:center; animation:spotIn .35s ease-out; }
+  #spotlight.out { opacity:0; transition:opacity .45s; }
+  #spotlight .beam { position:absolute; bottom:-12vh; width:46vw; height:150vh; transform-origin:50% 100%;
+    background:linear-gradient(to top, rgba(255,228,160,.55), rgba(255,228,160,.08) 70%, transparent);
+    clip-path:polygon(46% 100%, 54% 100%, 100% 0, 0 0); filter:blur(.4vw); }
+  #spotlight .left { left:-8vw; animation:sweepL 1.3s ease-in-out infinite alternate; }
+  #spotlight .right { right:-8vw; animation:sweepR 1.3s ease-in-out infinite alternate; }
+  #spotlight .pool { position:absolute; width:60vw; height:60vh; border-radius:50%;
+    background:radial-gradient(closest-side, rgba(255,214,130,.35), transparent); animation:pool 2.6s ease-out; }
+  #spotAmount { position:relative; font-size:9vw; font-weight:800; color:var(--amber); text-shadow:0 0 3vw rgba(255,178,56,.7);
+    animation:pop .7s cubic-bezier(.2,1.6,.4,1) .25s both; }
+  #spotlight.top #spotAmount { font-size:10vw; }
+  #spotLabel { position:relative; font-size:2.4vw; letter-spacing:.6vw; animation:rise .5s ease-out .5s both; }
+  #spotNote { position:relative; font-size:2.6vw; margin-top:2vh; animation:rise .5s ease-out .75s both; }
+  #sparks { position:absolute; left:50%; top:50%; }
+  #sparks i { position:absolute; width:1vw; height:1vw; border-radius:50%; background:#ffe7a8; box-shadow:0 0 1vw #ffb238;
+    opacity:0; animation:spark 1.4s ease-out both; }
+  @keyframes spotIn { from { opacity:0; } }
+  @keyframes sweepL { from { transform:rotate(-28deg); } to { transform:rotate(22deg); } }
+  @keyframes sweepR { from { transform:rotate(28deg); } to { transform:rotate(-22deg); } }
+  @keyframes pool { from { transform:scale(.2); opacity:0; } 40% { opacity:1; } }
+  @keyframes pop { from { transform:scale(.3); opacity:0; } }
+  @keyframes rise { from { transform:translateY(3vh); opacity:0; } }
+  @keyframes spark { 0% { opacity:0; transform:translate(0,0) scale(.4); } 15% { opacity:1; } 100% { opacity:0; transform:translate(var(--x),var(--y)) scale(1); } }
+  #confetti { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; }
+  #end > :not(#confetti) { position:relative; z-index:1; }
+  #confetti i { position:absolute; top:-5vh; opacity:.95; animation:fall linear infinite; box-shadow:0 0 .4vw rgba(255,215,0,.5); }
+  @keyframes fall {
+    0% { transform:translate(0,0) rotate(0); }
+    100% { transform:translate(var(--drift),112vh) rotate(var(--spin)); }
+  }
+  #end.won { background:radial-gradient(ellipse at 50% 40%, #1e4a3f 0%, var(--bg) 65%); }
+  #end.won #endTitle { font-size:6.5vw;
+    background:linear-gradient(100deg, #c98a10 0%, #ffd34d 30%, #fff6cf 45%, #ffd34d 60%, #c98a10 100%);
+    background-size:250% 100%; -webkit-background-clip:text; background-clip:text; color:transparent;
+    animation:shine 3s linear infinite, glow 1.8s ease-in-out infinite alternate, pop .8s cubic-bezier(.2,1.6,.4,1) both; }
+  #end.won #endPoints { font-size:3.2vw; color:#ffe9a3; text-shadow:0 0 1.5vw rgba(255,200,60,.6); }
+  @keyframes shine { from { background-position:100% 0; } to { background-position:-150% 0; } }
+  @keyframes glow { from { filter:drop-shadow(0 0 .6vw rgba(255,190,40,.5)); } to { filter:drop-shadow(0 0 2.2vw rgba(255,210,80,.95)); } }
+</style>
+</head>
+<body>
+<section id="title">
+  <h1>Who Wants to Be a Trivia Pro?</h1>
+  <p>15 questions. 3 lifelines. Climb to 1,000,000 points.</p>
+  <div class="modes">
+    <button id="startTimed">Timed<small>15 to 50 seconds per question</small></button>
+    <button id="startFree">Not timed<small>Take as long as you like</small></button>
+  </div>
+  <button id="sound">Sound: On</button>
+  <p id="status"></p>
+</section>
+<section id="play" hidden>
+  <main>
+    <div id="tools">
+      <button id="half">50:50</button>
+      <button id="crowd">Crowd vote</button>
+      <button id="phone">Call Isaiah J. Milo</button>
+      <button id="walk">Walk away</button>
+    </div>
+    <div>
+      <p id="level"></p>
+      <h2 id="question"></h2>
+    </div>
+    <div id="answers">
+      <button id="a0"></button><button id="a1"></button>
+      <button id="a2"></button><button id="a3"></button>
+    </div>
+    <p id="source"></p>
+  </main>
+  <aside id="side">
+    <div id="timer" hidden>
+      <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="44"></circle><circle id="timerRing" cx="50" cy="50" r="44"></circle></svg>
+      <span id="timerText"></span>
+    </div>
+    <ol id="ladder"></ol>
+  </aside>
+</section>
+<section id="end" hidden>
+  <div id="confetti"></div>
+  <h1 id="endTitle"></h1>
+  <h2 id="endPoints"></h2>
+  <p id="endDetail"></p>
+  <div class="modes">
+    <button id="again">Play again</button>
+    <button id="menu">Change mode</button>
+  </div>
+</section>
+<div id="spotlight" hidden>
+  <div class="beam left"></div><div class="beam right"></div><div class="pool"></div>
+  <div id="sparks"></div>
+  <p id="spotLabel">MILESTONE</p>
+  <div id="spotAmount"></div>
+  <p id="spotNote"></p>
+</div>
+<div id="dialog" hidden><div><p id="dialogText"></p><div id="dialogButtons"></div></div></div>
+<script src="audio.js"></script>
+<script src="quality.js"></script>
+<script src="bank.js"></script>
+<script src="ladder.js"></script>
+<script src="questions.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

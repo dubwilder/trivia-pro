@@ -1,0 +1,360 @@
+const PRIZES = [100, 200, 300, 500, 1000, 2000, 4000, 8000, 15000, 30000, 60000, 120000, 250000, 500000, 1000000];
+const SAFE = [4, 9]; // levels 5 and 10
+const LETTERS = ['A', 'B', 'C', 'D'];
+// Seconds per question in timed mode: Q1-5, Q6-10, Q11-14, Q15.
+const TIME_LIMIT = (level) => (level < 5 ? 15 : level < 10 ? 25 : level < 14 ? 35 : 50);
+const RING = 2 * Math.PI * 44; // circumference of the countdown ring
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+
+let live = null, liveNote = '', state = null, busy = false, dialog = null;
+let mode = store.get('mode') === 'free' ? 'free' : 'timed';
+const modeButton = () => $(mode === 'timed' ? 'startTimed' : 'startFree');
+
+// Every question must pass the quality check (no answer giveaways, no duplicate choices).
+const passes = (x) => {
+  const problems = Quality.check(x);
+  if (problems.length) console.warn('Skipped question: ' + x.q + ' (' + problems.join('; ') + ')');
+  return !problems.length;
+};
+const builtin = () => BANK.map((line) => {
+  const [d, q, a, ...w] = line.split('|');
+  return { d: +d, q, a, w, src: 'built-in backup list' };
+}).filter(passes);
+
+async function refresh() {
+  $('status').textContent = 'Getting fresh questions from Wikidata…';
+  const cached = store.get('pool');
+  const res = await loadLiveQuestions((done, total) => {
+    $('status').textContent = `Getting fresh questions from Wikidata… ${done} of ${total} topics`;
+  });
+  const today = new Date().toLocaleDateString();
+  if (res.loaded) {
+    live = res.pool;
+    const topics = new Set(live.map((x) => x.topic)).size;
+    liveNote = `Updated ${today} from Wikidata: ${live.length.toLocaleString()} questions across ${topics} topics`;
+    // Save everything for offline play; if the device can't hold it all, save a large sample.
+    if (!store.set('pool', { date: today, pool: live })) store.set('pool', { date: today, pool: shuffle(live).slice(0, 3000) });
+  } else if (cached) {
+    live = cached.pool;
+    liveNote = `Offline: using ${live.length.toLocaleString()} Wikidata questions saved ${cached.date}`;
+  } else {
+    liveNote = 'Offline: using the built-in backup questions';
+  }
+  $('status').textContent = liveNote;
+}
+
+// 15 questions climbing from difficulty 1 to 10; recently seen ones are avoided.
+function pickGame() {
+  const seen = new Set(store.get('seen') || []);
+  return Ladder.pick((live || []).filter(passes), builtin(), seen);
+}
+
+function show(screen) {
+  ['title', 'play', 'end'].forEach((s) => { $(s).hidden = s !== screen; });
+}
+
+function start(newMode) {
+  if (newMode) { mode = newMode; store.set('mode', mode); }
+  busy = false; closeDialog(); stopTimer();
+  Sound.start();
+  state = { questions: pickGame(), level: 0, lifelines: { half: true, crowd: true, phone: true }, timed: mode === 'timed' };
+  $('timer').hidden = !state.timed;
+  show('play');
+  render();
+}
+
+// ---- Countdown timer (timed mode) ----
+// It runs while the question is on screen, including the "final answer?" prompt,
+// stops when an answer is locked in, and pauses while a crowd vote or call is happening.
+let clock = null;
+function startTimer() {
+  stopTimer();
+  if (!state.timed) return;
+  const game = state, level = state.level, limit = TIME_LIMIT(level);
+  clock = { limit, left: limit, hold: false, last: performance.now(), lastSec: limit };
+  drawTimer();
+  clock.iv = setInterval(() => {
+    if (!clock || state !== game || state.level !== level) return stopTimer();
+    const t = performance.now(), dt = (t - clock.last) / 1000;
+    clock.last = t;
+    if (clock.hold) return;
+    clock.left = Math.max(0, clock.left - dt);
+    const sec = Math.ceil(clock.left);
+    if (sec !== clock.lastSec) { clock.lastSec = sec; if (sec <= 10 && sec > 0) Sound.tick(sec <= 5); }
+    drawTimer();
+    if (clock.left <= 0) { stopTimer(); timeUp(); }
+  }, 100);
+}
+function stopTimer() { if (clock) clearInterval(clock.iv); clock = null; }
+function holdTimer(on) { if (clock) clock.hold = on; }
+function drawTimer() {
+  const sec = Math.ceil(clock.left);
+  $('timerText').textContent = sec;
+  $('timerRing').style.strokeDashoffset = RING * (1 - clock.left / clock.limit);
+  $('timer').className = sec <= 5 ? 'urgent' : sec <= 10 ? 'low' : '';
+}
+function timeUp() {
+  if (busy) return;
+  busy = true;
+  closeDialog();
+  const q = state.questions[state.level], game = state;
+  $('timerText').textContent = '0';
+  $('timer').className = 'out';
+  Sound.timeUp();
+  [0, 1, 2, 3].forEach((i) => { $('a' + i).disabled = true; });
+  setTimeout(() => {
+    if (state !== game) return;
+    $('a' + state.options.indexOf(q.a)).classList.add('right');
+    $('source').textContent = 'Source: ' + q.src;
+    setTimeout(() => {
+      if (state !== game) return;
+      busy = false;
+      const safe = SAFE.filter((s) => s < state.level).pop();
+      finish("Time's up!", safe === undefined ? 0 : PRIZES[safe], `The answer was: ${q.a}`);
+    }, 2600);
+  }, 1200);
+}
+
+function render() {
+  const q = state.questions[state.level];
+  state.options = shuffle([q.a, ...q.w]);
+  state.hidden = [];
+  const seen = store.get('seen') || [];
+  store.set('seen', [...seen, q.q].slice(-2000));
+  Sound.question(state.level);
+  $('level').textContent = `Question ${state.level + 1} of 15 · for ${PRIZES[state.level].toLocaleString()} points`;
+  $('question').textContent = q.q;
+  $('source').textContent = '';
+  state.options.forEach((text, i) => {
+    const b = $('a' + i);
+    b.className = 'answer';
+    b.disabled = false;
+    b.innerHTML = '<b></b><span></span>';
+    b.firstChild.textContent = LETTERS[i];
+    b.lastChild.textContent = text;
+  });
+  for (const k in state.lifelines) $(k).disabled = !state.lifelines[k];
+  $('ladder').innerHTML = PRIZES.map((p, i) =>
+    `<li class="${i === state.level ? 'now' : i < state.level ? 'done' : ''} ${SAFE.includes(i) || i === 14 ? 'safe' : ''}"><span>${i + 1}</span>${p.toLocaleString()}</li>`
+  ).reverse().join('');
+  $('a0').focus();
+  startTimer();
+}
+
+function ask(text, buttons) {
+  dialog = buttons;
+  $('dialogText').textContent = text;
+  const row = $('dialogButtons');
+  row.innerHTML = '';
+  buttons.forEach(([label, fn]) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = () => { closeDialog(); if (fn) fn(); };
+    row.appendChild(b);
+  });
+  $('dialog').hidden = false;
+  row.lastChild.focus();
+}
+function closeDialog() {
+  if (!dialog) return;
+  dialog = null;
+  holdTimer(false);
+  $('dialog').hidden = true;
+  if (state && !$('play').hidden) $('a0').focus();
+}
+
+function choose(i) {
+  if (busy || $('a' + i).disabled) return;
+  Sound.select();
+  ask(`${LETTERS[i]}: ${state.options[i]}. Is that your final answer?`, [['Yes, lock it in', () => lock(i)], ['Not yet', null]]);
+}
+
+function lock(i) {
+  if (busy) return;
+  busy = true;
+  stopTimer();
+  const q = state.questions[state.level], game = state;
+  $('a' + i).classList.add('locked');
+  Sound.lock(state.level);
+  setTimeout(() => {
+    if (state !== game) return;
+    const right = state.options.indexOf(q.a);
+    $('a' + right).classList.add('right');
+    const ok = i === right;
+    if (ok) Sound.right(state.level); else Sound.wrong(state.level);
+    if (!ok) $('a' + i).classList.add('wrong');
+    $('source').textContent = 'Source: ' + q.src;
+    const milestone = ok && (SAFE.includes(state.level) || state.level === 14);
+    const next = () => {
+      if (state !== game) return;
+      busy = false;
+      if (!ok) {
+        const safe = SAFE.filter((s) => s < state.level).pop();
+        finish('Not this time', safe === undefined ? 0 : PRIZES[safe], `The answer was: ${q.a}`);
+      } else if (state.level === 14) {
+        finish("You're a Trivia Pro!", PRIZES[14], 'All 15 correct.');
+      } else { state.level++; render(); }
+    };
+    setTimeout(() => {
+      if (state !== game) return;
+      if (milestone) celebrate(state.level, next); else next();
+    }, milestone ? 1300 : 2600);
+  }, 1500 + state.level * 150);
+}
+
+// Milestone spotlight: sweeping beams and the amount popping up in the middle.
+function celebrate(level, done) {
+  const top = level === 14;
+  const el = $('spotlight');
+  $('spotAmount').textContent = PRIZES[level].toLocaleString();
+  $('spotNote').textContent = top ? "You're a Trivia Pro!" : 'Safe level reached';
+  const sparks = $('sparks');
+  sparks.innerHTML = '';
+  for (let k = 0; k < (top ? 28 : 16); k++) {
+    const s = document.createElement('i');
+    const angle = Math.random() * Math.PI * 2, dist = 18 + Math.random() * 22;
+    s.style.setProperty('--x', Math.cos(angle) * dist + 'vw');
+    s.style.setProperty('--y', Math.sin(angle) * dist * 0.6 + 'vh');
+    s.style.animationDelay = (0.35 + Math.random() * 0.4) + 's';
+    sparks.appendChild(s);
+  }
+  el.className = top ? 'show top' : 'show';
+  el.hidden = false;
+  if (top) Sound.win(); else Sound.spotlight(level);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => { el.hidden = true; el.className = ''; done(); }, 450);
+  }, top ? 3600 : 2600);
+}
+
+// Gold confetti for the win screen: keeps falling while the screen is up.
+function makeConfetti() {
+  const box = $('confetti');
+  const golds = ['#ffd700', '#ffb238', '#f6e27a', '#e6a817', '#fff3b0', '#c9a227'];
+  for (let k = 0; k < 90; k++) {
+    const c = document.createElement('i');
+    const size = 0.5 + Math.random() * 0.8;
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.width = size + 'vw';
+    c.style.height = size * (Math.random() < 0.5 ? 0.45 : 1) + 'vw';
+    c.style.background = golds[k % golds.length];
+    if (Math.random() < 0.3) c.style.borderRadius = '50%';
+    c.style.setProperty('--drift', (Math.random() * 16 - 8) + 'vw');
+    c.style.setProperty('--spin', (360 + Math.random() * 720) * (Math.random() < 0.5 ? -1 : 1) + 'deg');
+    c.style.animationDuration = 3.5 + Math.random() * 3.5 + 's';
+    c.style.animationDelay = -Math.random() * 6 + 's';
+    box.appendChild(c);
+  }
+}
+
+function finish(heading, points, detail) {
+  busy = false;
+  stopTimer();
+  const key = state && state.timed ? 'best-timed' : 'best';
+  const best = Math.max(points, store.get(key) || 0);
+  store.set(key, best);
+  $('endTitle').textContent = heading;
+  $('endPoints').textContent = points.toLocaleString() + ' points';
+  $('endDetail').textContent = `${detail}  Best so far (${state && state.timed ? 'timed' : 'not timed'}): ${best.toLocaleString()}`;
+  const won = points === PRIZES[14];
+  $('end').classList.toggle('won', won);
+  $('confetti').innerHTML = '';
+  if (won) makeConfetti();
+  show('end');
+  Sound.title();
+  $('again').focus();
+}
+
+function use(name) {
+  if (busy || !state.lifelines[name]) return;
+  state.lifelines[name] = false;
+  $(name).disabled = true;
+  const right = state.options.indexOf(state.questions[state.level].a);
+  const open = [0, 1, 2, 3].filter((i) => !state.hidden.includes(i));
+  const wrong = shuffle(open.filter((i) => i !== right));
+  if (name === 'half') {
+    Sound.half();
+    state.hidden = wrong.slice(0, 2);
+    state.hidden.forEach((i) => { $('a' + i).disabled = true; $('a' + i).classList.add('gone'); });
+    $('a' + right).focus();
+    $('a' + open.filter((i) => !state.hidden.includes(i))[0]).focus();
+    return;
+  }
+  // The crowd and friend are simulated and get less reliable at higher levels.
+  const skill = 0.9 - state.level * 0.035;
+  const guess = Math.random() < skill ? right : wrong[0];
+  busy = true;
+  holdTimer(true); // the clock pauses until the lifeline's result is closed
+  const game = state;
+  const reveal = (fn) => setTimeout(() => { if (state !== game) return; busy = false; fn(); }, 1800);
+  if (name === 'phone') {
+    Sound.phone();
+    const sure = state.level < 5 ? "I'm pretty sure it's" : state.level < 10 ? 'I think it\'s' : "I'm really not certain, but maybe";
+    reveal(() => ask(`Isaiah J. Milo says: "${sure} ${LETTERS[guess]}, ${state.options[guess]}."`, [['Thanks', null]]));
+  } else {
+    const weights = open.map((i) => (i === guess ? 3 + skill * 3 : 0.4 + Math.random()));
+    const sum = weights.reduce((a, b) => a + b, 0);
+    const pct = weights.map((w) => Math.floor((w / sum) * 100));
+    pct[0] += 100 - pct.reduce((a, b) => a + b, 0);
+    Sound.crowd();
+    reveal(() => ask('Crowd vote:   ' + open.map((i, k) => `${LETTERS[i]} ${pct[k]}%`).join('     '), [['Back to the question', null]]));
+  }
+}
+
+function walk() {
+  if (busy) return;
+  const points = state.level ? PRIZES[state.level - 1] : 0;
+  ask(`Walk away with ${points.toLocaleString()} points?`, [['Yes, walk away', () => { Sound.walk(); finish('You walked away', points, `The answer was: ${state.questions[state.level].a}`); }], ['Keep playing', null]]);
+}
+
+// Remote control: move to the nearest button in the arrow's direction.
+function move(dir) {
+  const scope = dialog ? $('dialog') : document.querySelector('section:not([hidden])');
+  const items = [...scope.querySelectorAll('button:not(:disabled)')];
+  const cur = document.activeElement;
+  if (!items.includes(cur)) { if (items[0]) items[0].focus(); return; }
+  const c = cur.getBoundingClientRect(), cx = c.x + c.width / 2, cy = c.y + c.height / 2;
+  let best = null, score = Infinity;
+  for (const el of items) {
+    if (el === cur) continue;
+    const r = el.getBoundingClientRect(), dx = r.x + r.width / 2 - cx, dy = r.y + r.height / 2 - cy;
+    const along = { ArrowLeft: -dx, ArrowRight: dx, ArrowUp: -dy, ArrowDown: dy }[dir];
+    if (along <= 5) continue;
+    const s = along + 2 * Math.abs(dir === 'ArrowLeft' || dir === 'ArrowRight' ? dy : dx);
+    if (s < score) { score = s; best = el; }
+  }
+  if (best) { best.focus(); Sound.move(); }
+}
+
+// Returns false when the app should close.
+window.onBack = () => {
+  if (dialog) { closeDialog(); return true; }
+  if (!$('play').hidden) { if (!busy) ask('Leave this game?', [['Leave', () => { stopTimer(); state = null; show('title'); Sound.title(); modeButton().focus(); }], ['Stay', null]]); return true; }
+  if (!$('end').hidden) { show('title'); modeButton().focus(); return true; }
+  return false;
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.key.startsWith('Arrow')) { e.preventDefault(); move(e.key); }
+  else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); window.onBack(); }
+  else if (e.repeat) e.preventDefault();
+});
+
+[0, 1, 2, 3].forEach((i) => { $('a' + i).onclick = () => choose(i); });
+['half', 'crowd', 'phone'].forEach((k) => { $(k).onclick = () => use(k); });
+$('walk').onclick = walk;
+$('startTimed').onclick = () => start('timed');
+$('startFree').onclick = () => start('free');
+$('menu').onclick = () => { show('title'); modeButton().focus(); };
+const soundLabel = () => { $('sound').textContent = 'Sound: ' + (Sound.on ? 'On' : 'Off'); };
+$('sound').onclick = () => { Sound.toggle(); soundLabel(); };
+soundLabel();
+['keydown', 'pointerdown'].forEach((ev) => document.addEventListener(ev, () => Sound.unlock(), true));
+Sound.title();
+$('again').onclick = () => start(mode);
+modeButton().focus();
+refresh();
