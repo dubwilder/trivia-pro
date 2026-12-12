@@ -1,0 +1,33 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find the project folder
+        run: |
+          if [ -f settings.gradle ]; then echo "PROJECT=." >> "$GITHUB_ENV"
+          else echo "PROJECT=$(dirname "$(find . -name settings.gradle -not -path './.git/*' | head -1)")" >> "$GITHUB_ENV"; fi
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Check questions for giveaways
+        run: node "$PROJECT/tools/check-questions.js"
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Build the app
+        run: cd "$PROJECT" && gradle assembleDebug
+      - name: Rename APK
+        run: cp "$PROJECT/app/build/outputs/apk/debug/app-debug.apk" trivia-pro.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivia-pro-apk
+          path: trivia-pro.apk
+      - name: Publish download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest build" --notes "Built automatically from the newest code."
+          gh release upload latest trivia-pro.apk --clobber
