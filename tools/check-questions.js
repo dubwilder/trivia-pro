@@ -71,6 +71,58 @@ for (let i = 0; i < 300; i++) fakeLive.push({ d: 1 + Math.floor(Math.random() * 
 checkGames('Live', fakeLive, 2000);
 checkGames('Live, mostly easy questions', fakeLive.map((x) => ({ ...x, d: Math.min(x.d, 4) })), 500);
 
+// 5. Question 1 must draw on a variety of topics, not just one or two live topics.
+{
+  // Live questions at the easiest level from only two topics (like capitals and continents),
+  // plus everything else at higher levels: question 1 should still mix in built-in general knowledge.
+  const easyLive = [];
+  for (let i = 0; i < 400; i++) easyLive.push({ d: 1, topic: i % 2 ? 'capitals' : 'continents', q: 'Easy live ' + i, a: 'Easy answer ' + i, w: ['x', 'y', 'z'] });
+  const firstTopics = {};
+  const runs = 2000;
+  for (let r = 0; r < runs; r++) {
+    const t = Ladder.pick(easyLive.concat(fakeLive.filter((x) => x.d >= 2)), bank, [])[0].topic || 'built-in';
+    firstTopics[t] = (firstTopics[t] || 0) + 1;
+  }
+  const top = Math.max(...Object.entries(firstTopics).filter(([t]) => t !== 'built-in').map(([, n]) => n)) / runs;
+  const builtInShare = (firstTopics['built-in'] || 0) / runs;
+  if (top > 0.4) fail(`Question 1 is too often from one live topic (${Math.round(top * 100)}%).`);
+  if (builtInShare < 0.25) fail(`Question 1 rarely uses built-in general knowledge (${Math.round(builtInShare * 100)}%).`);
+  console.log('Question 1 topics in 2,000 games: ' + Object.entries(firstTopics).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${Math.round((100 * n) / runs)}%`).join(', '));
+}
+
+// 6. Isaiah J. Milo's tone must be a fair hint: confident answers mostly right, guesses often wrong.
+{
+  const Pal = require(path.join(assets, 'lifelines.js'));
+  const stats = {};
+  for (let k = 0; k < 40000; k++) {
+    const d = 1 + (k % 10), right = k % 4;
+    const said = Pal.advise(d, [0, 1, 2, 3], right, (i) => 'Choice ' + i);
+    if (!said.text.includes('Choice ' + said.guess)) fail('Isaiah names no answer in: ' + said.text);
+    const s = (stats[said.level] = stats[said.level] || { n: 0, right: 0 });
+    s.n++; if (said.guess === right) s.right++;
+  }
+  const acc = (lvl) => stats[lvl].right / stats[lvl].n;
+  const near = (lvl, target) => { if (Math.abs(acc(lvl) - target) > 0.03) fail(`Isaiah sounding "${lvl}" is right ${Math.round(acc(lvl) * 100)}% of the time; it should be about ${target * 100}%.`); };
+  near('sure', 0.85);
+  near('fairly', 0.74);
+  if (acc('guessing') > 0.5) fail(`Isaiah says he's guessing but is right ${Math.round(acc('guessing') * 100)}% of the time.`);
+  if (!(acc('sure') > acc('fairly') && acc('fairly') > acc('think') && acc('think') > acc('unsure'))) fail('Isaiah\'s confidence does not track how often he is right.');
+  console.log('Isaiah is right when he sounds: ' + ['sure', 'fairly', 'think', 'unsure', 'guessing'].map((l) => `${l} ${Math.round(acc(l) * 100)}%`).join(', '));
+}
+
+// 7. Playing offline (built-in questions only), consecutive games must not repeat a question.
+const MIN_FRESH_GAMES = 8;
+{
+  let seenList = [], firstRepeat = null;
+  for (let g = 1; g <= 30 && !firstRepeat; g++) {
+    const game = Ladder.pick([], bank, seenList);
+    if (game.some((x) => seenList.includes(x.q))) firstRepeat = g;
+    seenList = [...seenList, ...game.map((x) => x.q)];
+  }
+  if (firstRepeat && firstRepeat <= MIN_FRESH_GAMES) fail(`Offline play repeats a question in game ${firstRepeat}; add built-in questions (need ${MIN_FRESH_GAMES} games with no repeats).`);
+  else console.log(`Offline: ${firstRepeat ? firstRepeat - 1 : '30+'} games in a row with no repeated question.`);
+}
+
 if (errors.length) {
   console.error(errors.join('\n'));
   console.error(`\nQuestion check FAILED: ${errors.length} problem(s). Fix them in app/src/main/assets/bank.js.`);

@@ -71,8 +71,7 @@ async function refresh(update) {
 
 // 15 questions climbing from difficulty 1 to 10; recently seen ones are avoided.
 function pickGame() {
-  const seen = new Set(store.get('seen') || []);
-  return Ladder.pick((live || []).filter(passes), builtin(), seen);
+  return Ladder.pick((live || []).filter(passes), builtin(), store.get('seen') || []);
 }
 
 function show(screen) {
@@ -103,7 +102,7 @@ function startTimer() {
     if (!clock || state !== game || state.level !== level) return stopTimer();
     const t = performance.now(), dt = (t - clock.last) / 1000;
     clock.last = t;
-    if (clock.hold) return;
+    if (clock.hold || clock.away) return;
     clock.left = Math.max(0, clock.left - dt);
     const sec = Math.ceil(clock.left);
     if (sec !== clock.lastSec) { clock.lastSec = sec; if (sec <= 10 && sec > 0) Sound.tick(sec <= 5); }
@@ -167,7 +166,9 @@ function render() {
   startTimer();
 }
 
+let dialogReturn = null;
 function ask(text, buttons) {
+  if (!dialog) dialogReturn = document.activeElement;
   dialog = buttons;
   $('dialogText').textContent = text;
   const row = $('dialogButtons');
@@ -187,6 +188,7 @@ function closeDialog() {
   holdTimer(false);
   $('dialog').hidden = true;
   if (state && !$('play').hidden) $('a0').focus();
+  else if (dialogReturn && !dialogReturn.closest('[hidden]')) dialogReturn.focus();
 }
 
 function choose(i) {
@@ -315,8 +317,9 @@ function use(name) {
   const reveal = (fn) => setTimeout(() => { if (state !== game) return; busy = false; fn(); }, 1800);
   if (name === 'phone') {
     Sound.phone();
-    const sure = state.level < 5 ? "I'm pretty sure it's" : state.level < 10 ? 'I think it\'s' : "I'm really not certain, but maybe";
-    reveal(() => ask(`Isaiah J. Milo says: "${sure} ${LETTERS[guess]}, ${state.options[guess]}."`, [['Thanks', null]]));
+    const q = state.questions[state.level];
+    const said = Pal.advise(q.d || 5, open, right, (i) => `${LETTERS[i]}, ${state.options[i]}`);
+    reveal(() => ask(`Isaiah J. Milo: "${said.text}"`, [['Thanks', null]]));
   } else {
     const weights = open.map((i) => (i === guess ? 3 + skill * 3 : 0.4 + Math.random()));
     const sum = weights.reduce((a, b) => a + b, 0);
@@ -353,11 +356,30 @@ function move(dir) {
 }
 
 // Returns false when the app should close.
+// ---- Exit and background handling (the Android wrapper calls these) ----
+function exitGame() {
+  ask('Exit Who Wants to Be a Trivia Pro?', [['Exit', () => {
+    stopTimer();
+    Sound.stopAll();
+    if (window.AndroidApp) window.AndroidApp.exit();
+    else status('Exit closes the app on the TV box. In a browser, just close the tab.');
+  }], ['Stay', null]]);
+}
+window.onAppHidden = () => {
+  if (clock) clock.away = true;
+  Sound.pause();
+};
+window.onAppShown = () => {
+  if (clock) { clock.away = false; clock.last = performance.now(); }
+  Sound.resume();
+};
+
 window.onBack = () => {
   if (dialog) { closeDialog(); return true; }
   if (!$('play').hidden) { if (!busy) ask('Leave this game?', [['Leave', () => { stopTimer(); state = null; show('title'); Sound.title(); modeButton().focus(); }], ['Stay', null]]); return true; }
   if (!$('end').hidden) { show('title'); modeButton().focus(); return true; }
-  return false;
+  exitGame(); // on the title screen, Back asks before exiting
+  return true;
 };
 
 document.addEventListener('keydown', (e) => {
@@ -375,6 +397,8 @@ $('menu').onclick = () => { show('title'); modeButton().focus(); };
 const soundLabel = () => { $('sound').textContent = 'Sound: ' + (Sound.on ? 'On' : 'Off'); };
 $('sound').onclick = () => { Sound.toggle(); soundLabel(); };
 $('update').onclick = () => refresh(true);
+$('exit').onclick = exitGame;
+$('exit2').onclick = exitGame;
 soundLabel();
 ['keydown', 'pointerdown'].forEach((ev) => document.addEventListener(ev, () => Sound.unlock(), true));
 Sound.title();

@@ -55,14 +55,24 @@ food, chemistry and Nobel Prizes.
 - The app starts instantly with the questions saved on the device. It only downloads
   new questions when you press "Update questions" on the title screen; you can keep
   playing while it updates, and new questions are used as each topic arrives.
-  Until the first update, the game uses the 50 built-in questions.
+  Until the first update, the game uses the 215 built-in questions.
 - Add a topic: one line in the TOPICS list in `app/src/main/assets/questions.js`.
 - Each game uses at most 2 questions from any one topic.
-- If Wikidata can't be reached, the game uses the saved questions, then the 50
+- If Wikidata can't be reached, the game uses the saved questions, then the 215
   built-in questions in `bank.js`.
 - Wikidata is community-edited, so an occasional odd question is possible.
 - Crowd vote and Call Isaiah J. Milo are simulated.
-All music and sound effects are original and generated in `audio.js`; toggle them on the title screen.
+All music and sound effects are original, composed in `audio.js`; toggle them on the title screen.
+They are pre-rendered into recordings (`sounds.js`, played by `sound.js`) so a low-power TV box
+only plays recordings back, which keeps the sound smooth. If a device can't decode them, the game
+composes the sound live instead. After changing anything in `audio.js`, re-render with
+`node tools/render-audio.js` (needs Node, Playwright and ffmpeg) or ask Claude to do it.
+
+## Exiting
+"Exit" on the title and end screens (or Back on the title screen) asks first, then closes
+the app completely: sound stops, it leaves the recent-apps list and its process ends.
+Opening the game while it's still running returns to it instead of starting a second copy,
+and pressing Home pauses the sound and the countdown until you come back.
 
 ## Play modes
 - **Timed:** a countdown in the top-right corner. 15 seconds for questions 1-5,

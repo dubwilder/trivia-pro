@@ -53,11 +53,11 @@ function make(q, a, pools, id, d, topic) {
 // to base + span (least famous), based on how many Wikipedia editions cover the subject.
 const COUNTRY = { classes: ['Q3624078'], min: 0, extra: 'FILTER NOT EXISTS { ?item wdt:P576 ?end }' };
 const TOPICS = [
-  { id: 'capitals', ...COUNTRY, prop: 'P36', q: (n) => `What is the capital of ${n}?`, base: 2, span: 8, skip: (e) => e.answer.includes(e.name) },
+  { id: 'capitals', ...COUNTRY, prop: 'P36', q: (n) => `What is the capital of ${n}?`, base: 1, span: 9, skip: (e) => e.answer.includes(e.name) },
   { id: 'currencies', ...COUNTRY, prop: 'P38', q: (n) => `What is the official currency of ${n}?`, base: 3, span: 6 },
-  { id: 'continents', ...COUNTRY, prop: 'P30', q: (n) => `On which continent is ${n}?`, base: 2, span: 5 },
+  { id: 'continents', ...COUNTRY, prop: 'P30', q: (n) => `On which continent is ${n}?`, base: 1, span: 6 },
   { id: 'languages', ...COUNTRY, prop: 'P37', q: (n) => `What is the official language of ${n}?`, base: 3, span: 6 },
-  { id: 'landmarks', classes: ['Q570116', 'Q4989906', 'Q12518', 'Q16560', 'Q1081138'], prop: 'P17', min: 40, q: (n) => `In which country is ${n}?`, base: 2, span: 7 },
+  { id: 'landmarks', classes: ['Q570116', 'Q4989906', 'Q12518', 'Q16560', 'Q1081138'], prop: 'P17', min: 40, q: (n) => `In which country is ${n}?`, base: 1, span: 8 },
   { id: 'mountains', classes: ['Q8502'], prop: 'P17', min: 35, q: (n) => `In which country is ${n}?`, base: 5, span: 5 },
   { id: 'paintings', classes: ['Q3305213'], prop: 'P170', min: 25, q: (n) => `Who painted "${n}"?`, base: 4, span: 6 },
   { id: 'classical', classes: ['Q105543609', 'Q2188189'], prop: 'P86', min: 25, q: (n) => `Who composed "${n}"?`, base: 5, span: 5 },
@@ -71,7 +71,7 @@ const TOPICS = [
   { id: 'founders', prop: 'P112', min: 80, extra: '?val wdt:P31 wd:Q5.', q: (n) => `Who founded ${n}?`, base: 3, span: 7 },
   { id: 'films', classes: ['Q11424'], prop: 'P57', min: 90, q: (n) => `Who directed the film "${n}"?`, base: 4, span: 6 },
   { id: 'books', classes: ['Q7725634'], prop: 'P50', min: 50, q: (n) => `Who wrote "${n}"?`, base: 4, span: 6 },
-  { id: 'food', classes: ['Q746549'], prop: 'P495', min: 25, q: (n) => `Which country does the dish ${n} come from?`, base: 3, span: 7 }
+  { id: 'food', classes: ['Q746549'], prop: 'P495', min: 25, q: (n) => `Which country does the dish ${n} come from?`, base: 1, span: 8 }
 ];
 
 function topicQuery(t) {
