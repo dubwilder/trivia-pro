@@ -138,7 +138,8 @@ const SPECIAL = [
 ];
 
 // Loads every topic, 4 requests at a time (within Wikidata's limits).
-// onProgress(done, total) is called as each topic finishes.
+// onProgress(done, total, sofar, finishedTopics) is called as each topic finishes,
+// so the game can start using new questions before the whole refresh is done.
 async function loadLiveQuestions(onProgress) {
   const out = [];
   const jobs = [
@@ -146,14 +147,15 @@ async function loadLiveQuestions(onProgress) {
     ...SPECIAL.map((s) => ({ id: s.id, query: s.query, build: (rows) => s.build(rows, out) }))
   ];
   let next = 0, done = 0, loaded = 0;
+  const finished = new Set();
   async function worker() {
     while (next < jobs.length) {
       const job = jobs[next++];
-      try { job.build(await sparql(job.query)); loaded++; } catch (e) { console.warn('Could not load ' + job.id, e); }
+      try { job.build(await sparql(job.query)); loaded++; finished.add(job.id); } catch (e) { console.warn('Could not load ' + job.id, e); }
       done++;
-      if (onProgress) onProgress(done, jobs.length);
+      if (onProgress) onProgress(done, jobs.length, out.filter(Boolean), finished);
     }
   }
   await Promise.all([worker(), worker(), worker(), worker()]);
-  return { pool: out.filter(Boolean), loaded, total: jobs.length };
+  return { pool: out.filter(Boolean), loaded, total: jobs.length, finished };
 }

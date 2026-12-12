@@ -39,12 +39,30 @@ same link. Install it again the same way; your scores and saved questions are ke
 
 ### If something goes wrong
 - "App not installed": uninstall the old copy (Settings > Apps) and try again.
-- Title screen says "Offline: using the built-in backup questions" while the box is online:
-  the live questions are being blocked; tell Claude what the screen says.
+- After pressing "Update questions", the title screen says "Couldn't reach Wikidata" while
+  the box is online: the live questions are being blocked; tell Claude what the screen says.
 - No sound: check "Sound: On" on the title screen and the TV volume.
 - The build fails on GitHub: open the failed run, copy the red error text, and send it to Claude.
 
 Note: `app/debug.keystore` is a throwaway signing key for personal use, not a secret.
+
+## Questions
+Fetched from Wikidata (the fact database behind Wikipedia), with no cap on how many:
+22 topics including capitals, currencies, continents, official languages, landmarks,
+mountains, paintings, classical music, albums, songs, TV series, video games, moons,
+Olympic host cities, architects, founders, film directors, film release years, books,
+food, chemistry and Nobel Prizes.
+- The app starts instantly with the questions saved on the device. It only downloads
+  new questions when you press "Update questions" on the title screen; you can keep
+  playing while it updates, and new questions are used as each topic arrives.
+  Until the first update, the game uses the 50 built-in questions.
+- Add a topic: one line in the TOPICS list in `app/src/main/assets/questions.js`.
+- Each game uses at most 2 questions from any one topic.
+- If Wikidata can't be reached, the game uses the saved questions, then the 50
+  built-in questions in `bank.js`.
+- Wikidata is community-edited, so an occasional odd question is possible.
+- Crowd vote and Call Isaiah J. Milo are simulated.
+All music and sound effects are original and generated in `audio.js`; toggle them on the title screen.
 
 ## Play modes
 - **Timed:** a countdown in the top-right corner. 15 seconds for questions 1-5,

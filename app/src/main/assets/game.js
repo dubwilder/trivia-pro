@@ -25,26 +25,48 @@ const builtin = () => BANK.map((line) => {
   return { d: +d, q, a, w, src: 'built-in backup list' };
 }).filter(passes);
 
-async function refresh() {
-  $('status').textContent = 'Getting fresh questions from Wikidata…';
+// Questions are saved on the device and the app starts with the saved set straight away.
+// It only downloads from Wikidata when "Update questions" is pressed; new questions are
+// used as each topic arrives, so you can keep playing while it updates.
+let refreshing = false;
+const status = (text) => { $('status').textContent = text; };
+const countText = (pool) => `${pool.length.toLocaleString()} questions across ${new Set(pool.map((x) => x.topic)).size} topics`;
+
+async function refresh(update) {
+  if (refreshing) return;
   const cached = store.get('pool');
-  const res = await loadLiveQuestions((done, total) => {
-    $('status').textContent = `Getting fresh questions from Wikidata… ${done} of ${total} topics`;
-  });
-  const today = new Date().toLocaleDateString();
-  if (res.loaded) {
-    live = res.pool;
-    const topics = new Set(live.map((x) => x.topic)).size;
-    liveNote = `Updated ${today} from Wikidata: ${live.length.toLocaleString()} questions across ${topics} topics`;
-    // Save everything for offline play; if the device can't hold it all, save a large sample.
-    if (!store.set('pool', { date: today, pool: live })) store.set('pool', { date: today, pool: shuffle(live).slice(0, 3000) });
-  } else if (cached) {
-    live = cached.pool;
-    liveNote = `Offline: using ${live.length.toLocaleString()} Wikidata questions saved ${cached.date}`;
-  } else {
-    liveNote = 'Offline: using the built-in backup questions';
+  const saved = cached && Array.isArray(cached.pool) ? cached.pool : [];
+  if (saved.length) live = saved;
+  if (!update) {
+    status(saved.length ? `Ready: ${countText(saved)}, last updated ${cached.date}`
+                        : 'Using the built-in questions. Press "Update questions" to get fresh ones from Wikidata.');
+    return;
   }
-  $('status').textContent = liveNote;
+
+  refreshing = true;
+  $('update').disabled = true;
+  status('Updating questions from Wikidata… you can start playing');
+  // Saved questions from topics that haven't refreshed yet (or that fail) stay in play.
+  const keepOld = (finished) => saved.filter((x) => !finished.has(x.topic));
+  const res = await loadLiveQuestions((done, total, sofar, finished) => {
+    live = [...sofar, ...keepOld(finished)];
+    status(`Updating questions from Wikidata… ${done} of ${total} topics`);
+  });
+  refreshing = false;
+  $('update').disabled = false;
+  if (res.loaded) {
+    live = [...res.pool, ...keepOld(res.finished)];
+    const now = new Date();
+    const entry = { date: now.toLocaleDateString(), time: now.getTime(), pool: live };
+    // Save everything for offline play; if the device can't hold it all, save a large sample.
+    if (!store.set('pool', entry)) store.set('pool', { ...entry, pool: shuffle(live).slice(0, 3000) });
+    status(`Updated ${entry.date} from Wikidata: ${countText(live)}`);
+  } else if (saved.length) {
+    live = saved;
+    status(`Couldn't reach Wikidata. Still using ${countText(saved)} from ${cached.date}`);
+  } else {
+    status("Couldn't reach Wikidata. Using the built-in questions");
+  }
 }
 
 // 15 questions climbing from difficulty 1 to 10; recently seen ones are avoided.
@@ -352,6 +374,7 @@ $('startFree').onclick = () => start('free');
 $('menu').onclick = () => { show('title'); modeButton().focus(); };
 const soundLabel = () => { $('sound').textContent = 'Sound: ' + (Sound.on ? 'On' : 'Off'); };
 $('sound').onclick = () => { Sound.toggle(); soundLabel(); };
+$('update').onclick = () => refresh(true);
 soundLabel();
 ['keydown', 'pointerdown'].forEach((ev) => document.addEventListener(ev, () => Sound.unlock(), true));
 Sound.title();
