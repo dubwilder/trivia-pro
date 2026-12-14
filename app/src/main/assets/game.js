@@ -44,9 +44,10 @@ async function refresh(update) {
   status('Updating questions from Wikidata… you can start playing');
   // Saved questions from topics that haven't refreshed yet (or that fail) stay in play.
   const keepOld = (finished) => saved.filter((x) => !finished.has(x.topic));
-  const res = await loadLiveQuestions((done, total, sofar, finished) => {
+  const res = await loadLiveQuestions((done, total, sofar, finished, stage) => {
     live = [...sofar, ...keepOld(finished)];
-    status(`Updating questions from Wikidata… ${done} of ${total} topics`);
+    status(stage === 'views' ? `Checking how well known each subject is… ${done} of ${total}`
+                             : `Updating questions from Wikidata… ${done} of ${total} topics`);
   });
   refreshing = false;
   $('update').disabled = false;
@@ -66,8 +67,20 @@ async function refresh(update) {
 }
 
 // 15 questions climbing from difficulty 1 to 10; recently seen ones are avoided.
+// Answer choices always start with a capital letter ("association football" -> "Association football"),
+// except names that deliberately start lowercase with a capital next, like "iPhone" or "eBay".
+const capitalize = (s) => {
+  s = String(s);
+  const first = s.charAt(0), second = s.charAt(1);
+  if (first !== first.toLowerCase() || first === first.toUpperCase()) return s; // already capital, or not a letter
+  if (second && second !== second.toLowerCase()) return s; // iPhone, eBay
+  return first.toUpperCase() + s.slice(1);
+};
+
+const RECENT_SUBJECTS = 160;
 function pickGame() {
-  return Ladder.pick((live || []).filter(passes), [], store.get('seen') || []);
+  return Ladder.pick((live || []).filter(passes), [], store.get('seen') || [], store.get('seenSubjects') || [])
+    .map((x) => ({ ...x, a: capitalize(x.a), w: x.w.map(capitalize) }));
 }
 
 function show(screen) {
@@ -151,6 +164,8 @@ function render() {
   state.hidden = [];
   const seen = store.get('seen') || [];
   store.set('seen', [...seen, q.q].slice(-2000));
+  // Subjects of about the last 7 games, so the next games favor other people and things.
+  store.set('seenSubjects', [...(store.get('seenSubjects') || []), ...Ladder.rememberOf(q)].slice(-RECENT_SUBJECTS));
   Sound.question(state.level);
   $('level').textContent = `Question ${state.level + 1} of 15 · for ${PRIZES[state.level].toLocaleString()} points`;
   $('question').textContent = q.q;

@@ -19,7 +19,26 @@ const Quality = (() => {
       .replace(/(\d),(\d)/g, '$1$2').split(/[^a-z0-9]+/).filter(Boolean)
       .map((w) => (w in NUM ? String(NUM[w]) : w.replace(/^(\d+)(st|nd|rd|th|s)$/, '$1')));
   }
-  const related = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5));
+  // Country and state names whose adjective isn't spelled like the name ("France" / "French").
+  const DEMONYM = { france: 'french', spain: 'spanish', netherlands: 'dutch', holland: 'dutch', britain: ['british', 'brit'], england: 'english',
+    scotland: ['scottish', 'scotch', 'scots'], wales: 'welsh', greece: 'greek', switzerland: 'swiss', sweden: 'swedish', denmark: 'danish', finland: 'finnish',
+    poland: 'polish', turkey: 'turkish', ireland: 'irish', norway: 'norwegian', china: 'chinese', italy: 'italian', cyprus: 'cypriot',
+    madagascar: 'malagasy', laos: 'lao', philippines: 'filipino', iceland: 'icelandic', lebanon: 'lebanese', sudan: 'sudanese',
+    malta: 'maltese', portugal: 'portuguese', vietnam: 'vietnamese', japan: 'japanese', taiwan: 'taiwanese', nepal: 'nepalese',
+    bhutan: 'bhutanese', senegal: 'senegalese', congo: 'congolese', burma: 'burmese', myanmar: 'burmese', yemen: 'yemeni', kuwait: 'kuwaiti',
+    bahrain: 'bahraini', qatar: 'qatari', bangladesh: 'bangladeshi', pakistan: 'pakistani', afghanistan: 'afghan', uzbekistan: 'uzbek',
+    kazakhstan: 'kazakh', tajikistan: 'tajik', kyrgyzstan: 'kyrgyz', turkmenistan: 'turkmen', croatia: 'croat', serbia: 'serb', bosnia: 'bosnian',
+    slovakia: 'slovak', slovenia: 'slovene', czechia: 'czech', belarus: 'belarusian', peru: 'peruvian', monaco: 'monegasque', mexico: 'mexican',
+    argentina: 'argentine', ghana: 'ghanaian', madrid: 'madrileno', texas: 'texan', hawaii: 'hawaiian', paris: 'parisian' };
+  // Endings that turn a place name into its adjective or people: Cuba -> Cuban, Peru -> Peruvian, Thai -> Thailand.
+  const SUFFIX = /^(n|an|ian|ean|ese|i|ish|ic|er|ers|s|es|ns|ans|ians|land|ia|vian|ite|ites)$/;
+  const extends_ = (short, long) => short.length >= 4 && long.startsWith(short) && SUFFIX.test(long.slice(short.length));
+  // Two words point to the same thing: same word, same first 5 letters, a place and its adjective.
+  const related = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)) ||
+    extends_(a, b) || extends_(b, a) || [].concat(DEMONYM[a] || []).includes(b) || [].concat(DEMONYM[b] || []).includes(a);
+  // Extra words a multi-word answer is known by: "United Kingdom" -> British, "United States" -> American.
+  const ALSO = [[/\bunited kingdom\b/, ['british', 'english', 'scottish', 'scotch', 'welsh']], [/\bunited states\b/, ['american']],
+    [/\bnew zealand\b/, ['zealander', 'kiwi']], [/\bsouth korea\b|\bnorth korea\b/, ['korean']], [/\bsaudi arabia\b/, ['saudi']]];
 
   // Returns a list of problems; an empty list means the question is fine.
   function check(item) {
@@ -35,9 +54,11 @@ const Quality = (() => {
     const qWords = words(q);
     const qText = ' ' + qWords.join(' ') + ' ';
     const aWords = words(a);
+    const aText = ' ' + aWords.join(' ') + ' ';
+    for (const [re, extra] of ALSO) if (re.test(aText)) aWords.push(...extra);
     const wrongWords = new Set(w.flatMap(words));
     // 1. The whole answer appears in the question ("seven-continent model" -> 7).
-    if (aWords.length && qText.includes(' ' + aWords.join(' ') + ' ')) problems.push(`question contains the answer "${a}"`);
+    if (aWords.length && qText.includes(aText)) problems.push(`question contains the answer "${a}"`);
     // 2. A word that only the right answer has also appears in the question
     //    ("capital of Mexico?" -> "Mexico City", "Portugal" -> "Portuguese").
     else {
@@ -47,6 +68,6 @@ const Quality = (() => {
     }
     return problems;
   }
-  return { check, words };
+  return { check, words, related };
 })();
 if (typeof module !== 'undefined') module.exports = Quality;
