@@ -320,7 +320,7 @@ async function sparql(query) {
       if (!r.ok) {
         // Include the start of the reply: Wikimedia explains refusals there.
         let why = '';
-        try { why = (await r.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300); } catch (e) { /* no body */ }
+        try { why = (await r.text()).replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400); } catch (e) { /* no body */ }
         throw new Error('HTTP ' + r.status + (why ? ': ' + why : ''));
       }
       const data = await r.json();
