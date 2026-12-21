@@ -15,6 +15,27 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - name: Check questions for giveaways
         run: node "$PROJECT/tools/check-questions.js"
+      # The game downloads its questions from this repository's "questions" branch (built by the
+      # "Build questions" workflow), and the newest set is packed into the app so a fresh install has
+      # questions straight away.
+      - name: Point the app at this repository's questions and include the newest set
+        run: |
+          A="$PROJECT/app/src/main/assets"
+          echo "const QUESTIONS_URL = 'https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/questions/questions.json';" > "$A/config.js"
+          if git fetch --depth=1 origin questions 2>/dev/null && git show FETCH_HEAD:questions.json > "$RUNNER_TEMP/questions.json"; then
+            { printf 'window.BUNDLED_QUESTIONS = '; cat "$RUNNER_TEMP/questions.json"; printf ';\n'; } > "$A/bundled-questions.js"
+            echo "Included $(du -h "$A/bundled-questions.js" | cut -f1) of questions."
+          else echo "No questions published yet: the app will download them on \"Update questions\"."; fi
+      # A one-file version of the game for a computer's web browser, published next to the APK.
+      - name: Make the browser version
+        run: |
+          python3 - "$PROJECT/app/src/main/assets" <<'PY'
+          import re, sys
+          a = sys.argv[1]
+          html = open(a + '/index.html').read()
+          inline = lambda m: '<script>' + open(a + '/' + m.group(1)).read().replace('</script', '<\\/script') + '</script>'
+          open('trivia-pro-browser.html', 'w').write(re.sub(r'<script src="([^"]+)"></script>', inline, html))
+          PY
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
       - name: Build the app
@@ -25,9 +46,11 @@ jobs:
         with:
           name: trivia-pro-apk
           path: trivia-pro.apk
+      # Publishes the APK at a fixed link:
+      # https://github.com/<your-name>/<repo>/releases/download/latest/trivia-pro.apk
       - name: Publish download link
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest build" --notes "Built automatically from the newest code."
-          gh release upload latest trivia-pro.apk --clobber
+          gh release upload latest trivia-pro.apk trivia-pro-browser.html --clobber

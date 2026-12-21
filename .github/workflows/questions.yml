@@ -1,0 +1,50 @@
+name: Build questions
+# Builds the full question set from Wikidata and Wikipedia, with the same code and checks the game
+# uses, and publishes it as questions.json on the "questions" branch. "Update questions" in the game
+# downloads that file, which takes seconds instead of the game running every Wikidata query itself.
+# Runs every Monday, whenever the question code changes, and on demand (Actions > Build questions >
+# Run workflow). A run that loads too little publishes nothing, so the last good set stays in place.
+on:
+  schedule:
+    - cron: '17 9 * * 1'   # Mondays, 4:17 am Eastern
+  workflow_dispatch:
+  push:
+    paths:
+      - '**/questions.js'
+      - '**/quality.js'
+      - '**/build-questions.js'
+      - '.github/workflows/questions.yml'
+permissions:
+  contents: write
+concurrency:
+  group: build-questions
+  cancel-in-progress: false
+jobs:
+  questions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Find the project folder
+        run: |
+          if [ -f settings.gradle ]; then echo "PROJECT=." >> "$GITHUB_ENV"
+          else echo "PROJECT=$(dirname "$(find . -name settings.gradle -not -path './.git/*' | head -1)")" >> "$GITHUB_ENV"; fi
+      - name: Get the current questions (kept for any topic that fails this time)
+        run: |
+          if git fetch --depth=1 origin questions 2>/dev/null; then git show FETCH_HEAD:questions.json > previous.json
+          else echo "No questions published yet."; fi
+      - name: Build questions from Wikidata and Wikipedia
+        run: node "$PROJECT/tools/build-questions.js" --out questions.json --previous previous.json
+      - name: Publish on the questions branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir publish && cp questions.json publish/ && cd publish
+          printf '# Trivia Pro questions\n\nBuilt automatically by the "Build questions" workflow. The game downloads questions.json from here.\n' > README.md
+          git init -q -b questions
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Questions built $(date -u +%F)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" questions
