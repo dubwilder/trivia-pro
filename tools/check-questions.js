@@ -14,7 +14,7 @@ vm.createContext(Q);
 vm.runInContext(fs.readFileSync(path.join(assets, 'questions.js'), 'utf8') +
   '\nthis.TOPICS = TOPICS; this.SPECIAL = SPECIAL; this.buildTopic = buildTopic; this.topicQuery = topicQuery;' +
   ' this.YEAR_TOPICS = YEAR_TOPICS; this.yearQuery = yearQuery; this.buildYears = buildYears; this.the = the;' +
-  ' this.rateByViews = rateByViews; this.fetchViews = fetchViews; this.good = good; this.sparql = sparql; this.make = make; this.plain = plain;', Q);
+  ' this.withoutForeign = withoutForeign; this.FAMILIAR_COUNTRIES = FAMILIAR_COUNTRIES; this.rateByViews = rateByViews; this.fetchViews = fetchViews; this.good = good; this.sparql = sparql; this.make = make; this.plain = plain;', Q);
 
 const errors = [];
 const pending = []; // async checks, awaited before reporting
@@ -40,13 +40,15 @@ const parse = (line) => { const [d, q, a, ...w] = line.split('|'); return { d: N
 {
   const W0 = 'http://www.wikidata.org/entity/';
   const capitals = Q.TOPICS.find((t) => t.id === 'capitals');
-  const countries = [['Q142', 'France', 'Paris'], ['Q230', 'Georgia', 'Tbilisi'], ['Q16', 'Canada', 'Ottawa'], ['Q36', 'Poland', 'Warsaw'], ['Q1009', 'Cameroon', 'Yaoundé']];
+  const countries = [['Q142', 'France', 'Paris'], ['Q230', 'Georgia', 'Tbilisi'], ['Q16', 'Canada', 'Ottawa'], ['Q36', 'Poland', 'Warsaw'], ['Q1009', 'Cameroon', 'Yaoundé'],
+    ['Q183', 'Germany', 'Berlin'], ['Q17', 'Japan', 'Tokyo'], ['Q96', 'Mexico', 'Mexico City']];
   const out = [];
   Q.buildTopic(capitals, countries.map(([id, name, cap], i) => ({ item: W0 + id, itemLabel: name, val: W0 + 'C' + i, valLabel: cap, n: String(300 - i) })), out);
-  const dOf = (a) => out.find((x) => x && x.a === a && x.q.startsWith('What')).d;
+  const dOf = (a) => (out.find((x) => x && x.a === a && x.q.startsWith('What')) || {}).d;
   if (dOf('Paris') > 2 || dOf('Ottawa') > 2) fail('Capitals of very familiar countries should be easy.');
-  if (dOf('Tbilisi') < 6) fail(`The capital of Georgia should be a late question (difficulty ${dOf('Tbilisi')}).`);
-  if (!out.some((x) => x && x.q === 'What is the capital of the country of Georgia?')) fail('Georgia the country must be named in full.');
+  if (!dOf('Warsaw')) fail('Countries Americans know fairly well (Poland) should still be asked about.');
+  // Countries Americans don't know well aren't asked about at all ("What is the capital of Cameroon?").
+  if (out.some((x) => x && /Georgia|Cameroon|Tbilisi|Yaound/.test(x.q + x.a + x.w.join()))) fail('Unfamiliar countries (Georgia, Cameroon) must be left out.');
   const teams = Q.TOPICS.find((t) => t.id === 'team cities'), rows = [];
   // 20 pairs of teams, each pair equally famous worldwide: one American, one not.
   const tag2 = (i) => String.fromCharCode(97 + (i % 26)) + String.fromCharCode(97 + Math.floor(i / 26));
@@ -122,17 +124,29 @@ for (const t of Q.TOPICS) {
   if (rated.some((q) => /Esperanto|Zamenhof/.test(q.q) || q.a === 'Esperanto')) fail('A foreign subject few English readers visit (Zamenhof) should be left out.');
   if (rated.some((q) => q.f)) fail('Rating marks should be removed after rating.');
 
-  // Little-known foreign subjects are left out even when English readers visit them a fair amount:
-  // [character, work, American?, character views, work views]
+  // Fictional characters come only from American, British or Canadian works (the query filters by the
+  // work's country), so epics few Americans know (the Mahabharata, Journey to the West) never appear.
   const chars = Q.TOPICS.find((t) => t.id === 'fictional characters');
-  const cc = [['Hermione Granger', 'Harry Potter series', 0, 9000, 8000], ['Batman', 'DC Comics', 1, 9000, 4000], ['Spider-Man', 'Marvel Comics', 1, 8000, 4000],
-    ['Mickey Mouse', 'Disney', 1, 5000, 9000], ['Sherlock Holmes', 'Sherlock Holmes stories', 0, 6000, 3000], ['Darth Vader', 'Star Wars', 1, 6000, 9000],
-    ['Arjuna', 'Mahabharata', 0, 1500, 4000], ['Maitreya', 'Journey to the West', 0, 700, 1500]];
-  const crows = cc.map(([a, b, us], i) => ({ item: W0 + 'CH' + i, itemLabel: a, val: W0 + 'WK' + i, valLabel: b, n: '150', us: String(us), enI: a, enV: b }));
+  if (!/wdt:P495 \?workOrigin\. FILTER\(\?workOrigin IN \(wd:Q30, wd:Q145, wd:Q16\)\)/.test(Q.topicQuery(chars))) fail('Fictional characters must come from US, UK or Canadian works only.');
+  const cc = [['Hermione Granger', 'Harry Potter series', 9000, 8000], ['Batman', 'DC Comics', 9000, 4000], ['Spider-Man', 'Marvel Comics', 8000, 4000],
+    ['Mickey Mouse', 'Disney', 5000, 9000], ['Sherlock Holmes', 'Sherlock Holmes stories', 6000, 3000], ['Darth Vader', 'Star Wars', 6000, 9000]];
+  const crows = cc.map(([a, b], i) => ({ item: W0 + 'CH' + i, itemLabel: a, val: W0 + 'WK' + i, valLabel: b, n: '150', enI: a, enV: b }));
   const cq = []; Q.buildTopic(chars, crows, cq);
-  const cr = Q.rateByViews(cq.filter(Boolean), new Map(cc.flatMap(([a, b, , va, vb]) => [[a, va], [b, vb]])));
-  if (cr.some((q) => /Arjuna|Maitreya/.test(q.q) || /Arjuna|Maitreya/.test(q.a))) fail('Arjuna and Maitreya questions should be left out.');
-  if (!cr.some((q) => /Hermione Granger/.test(q.q))) fail('World-famous foreign characters (Hermione Granger) should stay.');
+  const cr = Q.rateByViews(cq.filter(Boolean), new Map(cc.flatMap(([a, b, va, vb]) => [[a, va], [b, vb]])));
+  if (!cr.some((q) => /Hermione Granger/.test(q.q))) fail('Characters from British works Americans know (Hermione Granger) should stay.');
+  // The American flag must survive Wikidata's query-order hint (it was silently empty with EXISTS).
+  if (/EXISTS/.test(Q.topicQuery(Q.TOPICS.find((t) => t.id === 'food')))) fail('The American flag must not use EXISTS (empty with the query-order hint).');
+  // Foreign subjects and foreign wrong choices need English Wikipedia fame; never before question 6.
+  const fq = (q, us, en, fx, d) => ({ q, a: 'A', w: ['x', 'y', 'z'], d, topic: 'landmarks', us, f: { en, b: 2, s: 6, c: 0 }, fx });
+  const fviews = new Map([['Hollywood Sign', 5000], ['Christ the Redeemer', 4000], ['Stonehenge', 6000], ['Potala Palace', 700], ['Eiffel Tower', 9000], ['France', 8000], ['Accra', 1500], ['Ghana', 3000]]);
+  const fpool = () => [fq('US famous', 1, ['Hollywood Sign'], ['Christ the Redeemer', 'Stonehenge'], 3), fq('US Potala', 1, ['Hollywood Sign'], ['Potala Palace', 'Stonehenge'], 3),
+    fq('Eiffel', 0, ['Eiffel Tower', 'France'], undefined, 2), fq('Accra', 0, ['Accra', 'Ghana'], undefined, 3), ...Array.from({ length: 6 }, (_, k) => fq('filler' + k, 1, ['Hollywood Sign'], undefined, 3))];
+  const fr = Q.rateByViews(fpool(), fviews), has = (p, n) => p.some((q) => q.q === n);
+  if (!has(fr, 'US famous') || has(fr, 'US Potala')) fail('An American question may offer famous foreign choices, but not little-known ones (the Potala Palace).');
+  if (!has(fr, 'Eiffel') || has(fr, 'Accra')) fail('Famous foreign subjects (the Eiffel Tower) stay; little-known ones (Accra) go.');
+  if ((fr.find((q) => q.q === 'Eiffel') || {}).d < 5) fail('A foreign question must never come before question 6.');
+  const nv = Q.withoutForeign(fpool());
+  if (has(nv, 'Eiffel') || has(nv, 'US famous') || !has(nv, 'filler0')) fail('Without page views, questions with foreign subjects or choices are left out.');
   if (Q.good('Godzilla movies at a glance') || Q.good('List of Marvel films') || !Q.good('Star Wars')) fail('List and overview article titles must not be used as choices.');
   // Subjects are described where their name alone may not say what they are, without giving away answers.
   {
@@ -269,7 +283,9 @@ const uri = (v) => W + v;
 const word = (n, s) => { let w = ''; n += s * 1000; do { w += String.fromCharCode(98 + (n % 20)); n = Math.floor(n / 20); } while (n); return w[0].toUpperCase() + w.slice(1) + 'o'; };
 // Queries that mark American subjects get every third subject marked American.
 function sampleRows(query, seed) {
-  const rows = sampleRowsRaw(query, seed);
+  let rows = sampleRowsRaw(query, seed);
+  // Country topics only ask about countries Americans know well, so sample countries use their real ids.
+  if (query.includes('VALUES ?cls { wd:Q3624078 }')) { const ids = [].concat(...Q.FAMILIAR_COUNTRIES); rows = rows.map((r, i) => ({ ...r, item: uri(ids[i % ids.length] + (i < ids.length ? '' : 'x' + i)) })); }
   return / \?us\b/.test(query) ? rows.map((r, i) => ({ ...r, us: String(i % 3 ? 0 : 1) })) : rows;
 }
 function sampleRowsRaw(query, seed) {

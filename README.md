@@ -17,12 +17,18 @@
    `https://github.com/YOUR-NAME/trivia-pro/releases/download/latest/trivia-pro-browser.html`
 5. The **Build questions** run also starts by itself (about 15-20 minutes). It builds the full
    question set from Wikidata and Wikipedia and publishes it on a branch called `questions`.
-   After that, "Update questions" in the game downloads it in seconds. It runs again every
-   Monday and whenever the question code changes; you can also start it yourself from the
-   Actions tab (Build questions > Run workflow). Once it has run, the next app build also packs
+   After that, "Update questions" in the game downloads it in seconds. It builds a new set every
+   week and whenever the question code changes, and you can start it yourself from the Actions
+   tab (Build questions > Run workflow). It checks every morning, so if Wikidata couldn't be
+   reached (a red X in the Actions tab), it simply tries again the next day. Once it has run, the next app build also packs
    the newest questions into the app, so a fresh install has questions straight away.
    (GitHub pauses scheduled runs in a repository with no activity for 60 days; uploading any
    change, or pressing "Run workflow", starts them again.)
+   Note: in December 2026 Wikidata was temporarily refusing requests from GitHub's servers
+   ("Suspected cause of WDQS instability; will reenable access shortly"). Until it lets them
+   through again, "Update questions" builds the questions in the game itself, more slowly.
+6. A web browser saves `trivia-pro-browser.html` to your Downloads folder rather than opening it;
+   open it from there.
 
 ### Part 2A: Install on the box with the Downloader app (no computer needed)
 1. On the box: Settings > System > About, then select "Android TV OS build"
@@ -183,16 +189,19 @@ question 15 is difficulty 10, and no question is ever easier than the one before
   American and foreign subjects (landmarks, teams, stadiums, books, inventions, athletes, wars...),
   American subjects count as easier and foreign ones as harder, unless they're world-famous
   (the Eiffel Tower, Real Madrid). Countries (capitals, currencies, languages, continents) are ranked
-  by how familiar they are to Americans: Canada, Mexico, the UK, France and Japan come early;
-  Georgia, Cameroon or Moldova come late. A country that shares a US state's name is written in
-  full ("the country of Georgia").
-- Foreign subjects are left out entirely, even from question 15, unless they are among the best
-  known in their topic worldwide AND English Wikipedia readers visit them about 2,600+ times a
-  day (the Eiffel Tower, the Mona Lisa, Harry Potter, Isaac Newton). Both checks are needed:
-  Arjuna and the Mahabharata get many English page views from readers in India, and Esperanto is
-  covered by almost every Wikipedia. Hard questions come from lesser-known American subjects.
-- The least familiar 40% of the remaining countries (beyond the very and fairly familiar ones)
-  are left out of capitals, currencies, languages and continents.
+  by how familiar they are to Americans: Canada, Mexico, the UK, France and Japan come early,
+  and only about 70 countries Americans know well are asked about at all (not Georgia, Cameroon
+  or Botswana).
+- Foreign subjects are left out entirely, even from question 15, unless they are among the 15
+  best known in their topic AND English Wikipedia readers visit them about 2,500+ times a day (the
+  Eiffel Tower, the Mona Lisa, Isaac Newton; for topics with fewer readers, like cheeses, 60% of
+  what counts as very famous there). The same goes for foreign wrong choices: an American question
+  never offers the Potala Palace or the Mordovia Arena as a choice. A foreign question that passes
+  is never asked before question 6. When page views can't be checked, foreign subjects and choices
+  are left out altogether, rather than judged by how many Wikipedias cover them (worldwide fame:
+  the Mahabharata is famous, but not to most Americans).
+- Fictional characters come only from American, British or Canadian works (Star Wars, Disney,
+  Marvel, Friends, Harry Potter), never epics like the Mahabharata or Journey to the West.
 - Products are things people use: no currencies, stadiums, buildings, bridges or spacecraft.
   Aircraft appear only when very famous (most aircraft makers and models are unfamiliar to players).
   Titles of list or overview articles ("List of...", "...at a glance") are never used.

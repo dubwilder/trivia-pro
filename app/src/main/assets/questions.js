@@ -173,7 +173,9 @@ function familiar(o, us, answerIsCountry) {
 const FOREIGN_MAX = 0.25, FOREIGN_MAX_VIEWS = 0.12;
 const tooObscureAbroad = (o, us, max = FOREIGN_MAX) => us !== undefined && us !== null && us !== '' && !+us && o > max;
 // SPARQL that marks each row 1 if the subject is American (pattern uses ?item and/or ?val), else 0.
-const usFlag = (pattern, as = '?us') => (pattern ? `BIND(IF(EXISTS { ${pattern} }, 1, 0) AS ${as})` : '');
+// (An OPTIONAL rather than BIND(IF(EXISTS ...)): with the query-order hint, Wikidata leaves an EXISTS
+// flag empty, and every subject looked unmarked - American - to the game.)
+const usFlag = (pattern, as = '?us') => (pattern ? `OPTIONAL { ${pattern} BIND(1 AS ${as}Yes) } BIND(COALESCE(${as}Yes, 0) AS ${as})` : '');
 const US = 'wd:Q30';
 // Founders: organizations (companies, websites, record labels, nonprofits), not cities or armed forces.
 const ORGANIZATION = '?item wdt:P31 ?orgKind. VALUES ?orgKind { wd:Q4830453 wd:Q783794 wd:Q891723 wd:Q6881511 wd:Q35127 wd:Q18127 wd:Q163740 wd:Q1616075 wd:Q15265344 }';
@@ -227,8 +229,9 @@ function countryFamiliarity(list) {
   spread(list.map((e) => e.id).filter((id) => !o.has(id)), 0.5, 1);
   return (e) => o.get(e.id);
 }
-// The least familiar 40% of the remaining countries (familiarity above 0.8) are left out altogether.
-const COUNTRY_MAX = 0.8;
+// Only countries Americans know well (the two lists above) are asked about: not "What is the capital
+// of Botswana?".
+const COUNTRY_MAX = 0.45;
 function familiarCountries(list) {
   const known = countryFamiliarity(list);
   return list.filter((e) => known(e) <= COUNTRY_MAX);
@@ -440,7 +443,6 @@ const US_LINK = {
   'team cities': [`?item wdt:P17 ${US}.`],
   founders: [`{ ?item wdt:P17 ${US}. } UNION { ?val wdt:P27 ${US}. }`],
   products: [`{ ?item wdt:P495 ${US}. } UNION { ?val wdt:P17 ${US}. }`],
-  'fictional characters': [`?val wdt:P495 ${US}.`],
   franchises: [`?val wdt:P495 ${US}.`]
 };
 // Only keep answers that are cities (not boroughs or districts).
@@ -544,7 +546,10 @@ const TOPICS = [
     skip: (e) => (e.desc !== undefined && (!ATHLETE_WORDS.test(e.desc) || !sportAgrees(e.desc, e.answer))) || !primaryName(e.enI, e.name),
     query: () => `SELECT ?item ?itemLabel ?itemDescription ?val ?valLabel ?n ?us ?enI ?enV WHERE { hint:Query hint:optimizer "None".
       ${ATHLETE_JOBS} ?item wdt:P27 wd:Q30. ?item wikibase:sitelinks ?n. FILTER(?n >= 40) ?item wdt:P641 ?val. BIND(1 AS ?us) ${enTitle()} ${enTitle('?val', 'enV')} ${LABELS} }` },
-  { id: 'fictional characters', rev: (a) => `Which of these characters appears in ${a}?`, fame: [20, 90], classes: ['Q95074', 'Q15632617', 'Q15773347', 'Q3658341', 'Q1114461', 'Q15711870'], prop: 'P1441', min: 30, ordered: true, q: (n) => `Which of these does the character ${n} appear in?`, base: 1, span: 8 },
+  { id: 'fictional characters', rev: (a) => `Which of these characters appears in ${a}?`, fame: [20, 90], classes: ['Q95074', 'Q15632617', 'Q15773347', 'Q3658341', 'Q1114461', 'Q15711870'], prop: 'P1441', min: 30, ordered: true,
+    // Characters from American, British or Canadian works only (Disney, Marvel, Friends, Harry Potter):
+    // not epics like the Mahabharata or Journey to the West, which few American players know.
+    extra: '?val wdt:P495 ?workOrigin. FILTER(?workOrigin IN (wd:Q30, wd:Q145, wd:Q16))', q: (n) => `Which of these does the character ${n} appear in?`, base: 1, span: 8 },
   // More American music: which band a musician belonged to, and the US state a musician was born in.
   // Membership is read both ways (the musician's "member of" and the band's member list), so a
   // musician in more than one band is reliably spotted and skipped.
@@ -637,12 +642,26 @@ function buildTopic(t, rows, out) {
   const known = t.countries ? countryFamiliarity(list) : null;
   list.forEach((e, i) => { e.world = t.byRank ? rankOf(i, list.length) : obscurity(e.n, R); });
   // Foreign subjects that aren't well known worldwide are left out altogether (also as wrong choices).
-  if (!known) list = list.filter((e) => !tooObscureAbroad(e.world, e.us));
+  if (!known) list = topForeign(list.filter((e) => !tooObscureAbroad(e.world, e.us)), (e) => e.us, (e) => e.n);
   else list = familiarCountries(list);
   const o = (e) => (known ? known(e) : familiar(e.world, e.us, answerIsCountry));
   const all = list.map((e) => e.answer);
   const subjects = (e) => (SUBJECT_ANSWERS.has(t.id) || t.subjectAnswers ? [e.id, e.valId] : [e.id]);
-  const tag = (q, e) => { if (q && e.us !== undefined) q.us = +e.us; if (q) q.e = subjects(e); return q; };
+  // Foreign wrong choices are checked like foreign subjects: their English Wikipedia titles go along
+  // (q.fx) to be looked up with the page views, and the question is dropped if one isn't well known.
+  const foreignTitle = new Map();
+  for (const e of list) if (e.us !== undefined && e.us !== null && e.us !== '' && !+e.us) {
+    foreignTitle.set(e.name, e.enI || '');
+    if (!answerIsCountry) foreignTitle.set(t.plain ? t.plain(e.answer, e.name) : e.answer, e.enV || '');
+  }
+  const tag = (q, e) => {
+    if (!q) return q;
+    if (e.us !== undefined) q.us = +e.us;
+    q.e = subjects(e);
+    const fx = q.w.filter((w) => foreignTitle.has(w)).map((w) => foreignTitle.get(w));
+    if (fx.length) q.fx = fx;
+    return q;
+  };
   // Re-rated later by page views of both the subject and its answer (fixed sets keep their ranking).
   const byViews = !known && !t.byRank;
   const rt = (q, e, base) => (byViews ? rate(q, [e.enI, e.enV], base, t.span, e.us, answerIsCountry) : q);
@@ -1453,7 +1472,7 @@ function buildYears(t, rows, out) {
   const list = rows.filter((r) => good(r.itemLabel) && +r.year >= (t.from || 1000) && +r.year <= now && !(t.skip && t.skip(r.itemLabel, r)));
   list.forEach((r) => { count[r.itemLabel] = (count[r.itemLabel] || 0) + 1; });
   const R = easyRange(t.fame, list.map((r) => +r.n));
-  list.filter((r) => count[r.itemLabel] === 1).forEach((r) => {
+  topForeign(list.filter((r) => count[r.itemLabel] === 1), (r) => (t.us ? r.us : undefined), (r) => +r.n).forEach((r) => {
     const us = t.us ? r.us : undefined, world = obscurity(+r.n, R);
     if (tooObscureAbroad(world, us)) return;
     const y = +r.year, d = t.base + t.span * familiar(world, us);
@@ -1500,9 +1519,9 @@ async function loadLiveQuestions(onProgress) {
   // If page views can't be fetched, questions keep the rating from Wikidata.
   if (loaded) {
     try {
-      const views = await fetchViews(pool.flatMap((q) => (q.f ? q.f.en : [])), (d, t) => onProgress && onProgress(d, t, pool, finished, 'views'));
+      const views = await fetchViews(pool.flatMap((q) => (q.f ? [...q.f.en, ...(q.fx || []).filter(Boolean)] : [])), (d, t) => onProgress && onProgress(d, t, pool, finished, 'views'));
       pool = rateByViews(pool, views);
-    } catch (e) { console.warn('Could not fetch page views', e); pool.forEach((q) => { delete q.f; }); }
+    } catch (e) { console.warn('Could not fetch page views', e); pool = withoutForeign(pool); pool.forEach((q) => { delete q.f; }); }
   }
   return { pool, loaded, total: jobs.length, finished };
 }
@@ -1596,6 +1615,11 @@ function rateByViews(pool, views) {
   }
   const kept = [], rated = [];
   for (const q of pool) {
+    // Non-American subjects only when English Wikipedia readers know them well (see FOREIGN_MIN_VIEWS).
+    const bar = Math.min(FOREIGN_MIN_VIEWS, 0.6 * (famousAt[q.topic] || VIEWS_FAMOUS));
+    if (isForeign(q) && !(q.f && q.f.v >= bar)) continue;
+    if (q.fx && !q.fx.every((title) => title && views.get(title) >= bar)) continue;
+    delete q.fx;
     if (q.f && q.f.v !== undefined) {
       const o = obscurity(q.f.v, [VIEWS_LOW, famousAt[q.topic]]);
       if (tooObscureAbroad(obscurity(q.f.v, [VIEWS_LOW, VIEWS_FAMOUS]), q.us, FOREIGN_MAX_VIEWS)) continue;
@@ -1609,5 +1633,24 @@ function rateByViews(pool, views) {
   const easyBefore = rated.filter(([, before]) => before <= 2).length, easyAfter = rated.filter(([, , after]) => after <= 2).length;
   const blend = easyAfter < 0.4 * easyBefore;
   for (const [q, before, after] of rated) q.d = blend ? clamp((before + after) / 2) : after;
-  return kept;
+  return foreignNotEarly(kept);
 }
+// Players are American. A question about a non-American subject (a foreign city, painting, war or
+// team) is asked only if every subject it names gets at least this many English Wikipedia views a
+// day - the Mona Lisa, the Palace of Versailles, Arsenal, the London Olympics - (in topics whose
+// best-known subjects get fewer views, like cheeses, 60% of what counts as very famous there), and never in the
+// first five questions. Without page views there is no fair way to judge that, so such questions are
+// left out (worldwide fame is not a guide: the Mahabharata is famous, but not to most Americans).
+const FOREIGN_MIN_VIEWS = 2500, FOREIGN_MIN_LEVEL = 5;
+const isForeign = (q) => q.us !== undefined && q.us !== null && q.us !== '' && !+q.us;
+// In each topic only the 15 best-known foreign subjects (the Eiffel Tower, Wembley, Isaac Newton) are
+// used at all, as subjects or as wrong choices: an American question shouldn't offer the Mordovia
+// Arena or the Potala Palace as choices either.
+const FOREIGN_PER_TOPIC = 15;
+function topForeign(list, usOf, fameOf) {
+  const foreign = (e) => { const u = usOf(e); return u !== undefined && u !== null && u !== '' && !+u; };
+  const keep = new Set(list.filter(foreign).sort((a, b) => fameOf(b) - fameOf(a)).slice(0, FOREIGN_PER_TOPIC));
+  return list.filter((e) => !foreign(e) || keep.has(e));
+}
+const foreignNotEarly = (pool) => pool.map((q) => { if (isForeign(q) && q.d < FOREIGN_MIN_LEVEL) q.d = FOREIGN_MIN_LEVEL; return q; });
+const withoutForeign = (pool) => pool.filter((q) => !isForeign(q) && !(q.fx && q.fx.length));
