@@ -14,7 +14,7 @@ vm.createContext(Q);
 vm.runInContext(fs.readFileSync(path.join(assets, 'questions.js'), 'utf8') +
   '\nthis.TOPICS = TOPICS; this.SPECIAL = SPECIAL; this.buildTopic = buildTopic; this.topicQuery = topicQuery;' +
   ' this.YEAR_TOPICS = YEAR_TOPICS; this.yearQuery = yearQuery; this.buildYears = buildYears; this.the = the;' +
-  ' this.rateByViews = rateByViews; this.fetchViews = fetchViews; this.good = good;', Q);
+  ' this.rateByViews = rateByViews; this.fetchViews = fetchViews; this.good = good; this.sparql = sparql; this.make = make; this.plain = plain;', Q);
 
 const errors = [];
 const pending = []; // async checks, awaited before reporting
@@ -49,14 +49,16 @@ const parse = (line) => { const [d, q, a, ...w] = line.split('|'); return { d: N
   if (!out.some((x) => x && x.q === 'What is the capital of the country of Georgia?')) fail('Georgia the country must be named in full.');
   const teams = Q.TOPICS.find((t) => t.id === 'team cities'), rows = [];
   // 20 pairs of teams, each pair equally famous worldwide: one American, one not.
-  for (let i = 0; i < 40; i++) rows.push({ item: W0 + 'TM' + i, itemLabel: 'Team ' + i, val: W0 + 'CT' + i, valLabel: 'City ' + i, n: String(125 - Math.floor(i / 2) * 5), us: String(i % 2) });
+  const tag2 = (i) => String.fromCharCode(97 + (i % 26)) + String.fromCharCode(97 + Math.floor(i / 26));
+  for (let i = 0; i < 40; i++) rows.push({ item: W0 + 'TM' + i, itemLabel: 'Rovers ' + tag2(i), val: W0 + 'CT' + i, valLabel: 'Port ' + tag2(i), n: String(125 - Math.floor(i / 2) * 5), us: String(i % 2) });
   const tq = []; Q.buildTopic(teams, rows, tq);
   const dOfTeam = (i) => { const x = tq.find((y) => y && y.src === 'Wikidata TM' + i && y.q.startsWith('In which')); return x ? x.d : null; };
   let pairs = 0, easier = 0;
   for (let p = 0; p < 20; p++) { const f = dOfTeam(2 * p), u = dOfTeam(2 * p + 1); if (f !== null && u !== null) { pairs++; if (u < f) easier++; } }
   if (!pairs || easier < pairs * 0.7) fail(`American teams should be easier than equally famous foreign ones (${easier} of ${pairs} pairs).`);
   // Little-known foreign teams are left out altogether, even as wrong choices; American ones stay.
-  if (dOfTeam(38) !== null || tq.some((x) => x && (x.a === 'Team 38' || x.w.includes('Team 38')))) fail('A little-known foreign team should be left out entirely.');
+  const team38 = 'Rovers ' + tag2(38);
+  if (dOfTeam(38) !== null || tq.some((x) => x && (x.a === team38 || x.w.includes(team38)))) fail('A little-known foreign team should be left out entirely.');
   if (dOfTeam(39) === null) fail('A little-known American team should still be asked about.');
 
   // American places are asked by state, not "In which country...?" (always "United States").
@@ -83,7 +85,7 @@ const parse = (line) => { const [d, q, a, ...w] = line.split('|'); return { d: N
   rows.push({ item: W0 + 'F0', itemLabel: 'Gump', n: '300', actor: W0 + 'Hanks', actorLabel: 'Hanks', an: '250', role: '1' });
   for (let f = 1; f < 30; f++) for (let s = 0; s < 3; s++) {
     const a = (f * 5 + s * 7) % 40;
-    rows.push({ item: W0 + 'F' + f, itemLabel: 'Film ' + f, n: String(300 - f), actor: W0 + 'A' + a, actorLabel: 'Actor ' + a, an: String(240 - a), role: '1' });
+    rows.push({ item: W0 + 'F' + f, itemLabel: 'Film ' + f, n: String(300 - f), actor: W0 + 'A' + a, actorLabel: String.fromCharCode(66 + (a % 20)) + String.fromCharCode(97 + Math.floor(a / 20) * 5 + (a % 5)) + 'rmond', an: String(240 - a), role: '1' });
   }
   // Ford also has a real role nowhere, so no "Which of these movies starred Ford?" question.
   const out = []; movies.build(rows, out);
@@ -123,14 +125,14 @@ for (const t of Q.TOPICS) {
   // Little-known foreign subjects are left out even when English readers visit them a fair amount:
   // [character, work, American?, character views, work views]
   const chars = Q.TOPICS.find((t) => t.id === 'fictional characters');
-  const cc = [['Harry Potter', 'Harry Potter series', 0, 9000, 8000], ['Batman', 'DC Comics', 1, 9000, 4000], ['Spider-Man', 'Marvel Comics', 1, 8000, 4000],
+  const cc = [['Hermione Granger', 'Harry Potter series', 0, 9000, 8000], ['Batman', 'DC Comics', 1, 9000, 4000], ['Spider-Man', 'Marvel Comics', 1, 8000, 4000],
     ['Mickey Mouse', 'Disney', 1, 5000, 9000], ['Sherlock Holmes', 'Sherlock Holmes stories', 0, 6000, 3000], ['Darth Vader', 'Star Wars', 1, 6000, 9000],
     ['Arjuna', 'Mahabharata', 0, 1500, 4000], ['Maitreya', 'Journey to the West', 0, 700, 1500]];
   const crows = cc.map(([a, b, us], i) => ({ item: W0 + 'CH' + i, itemLabel: a, val: W0 + 'WK' + i, valLabel: b, n: '150', us: String(us), enI: a, enV: b }));
   const cq = []; Q.buildTopic(chars, crows, cq);
   const cr = Q.rateByViews(cq.filter(Boolean), new Map(cc.flatMap(([a, b, , va, vb]) => [[a, va], [b, vb]])));
   if (cr.some((q) => /Arjuna|Maitreya/.test(q.q) || /Arjuna|Maitreya/.test(q.a))) fail('Arjuna and Maitreya questions should be left out.');
-  if (!cr.some((q) => /Harry Potter/.test(q.q))) fail('World-famous foreign characters (Harry Potter) should stay.');
+  if (!cr.some((q) => /Hermione Granger/.test(q.q))) fail('World-famous foreign characters (Hermione Granger) should stay.');
   if (Q.good('Godzilla movies at a glance') || Q.good('List of Marvel films') || !Q.good('Star Wars')) fail('List and overview article titles must not be used as choices.');
   // Subjects are described where their name alone may not say what they are, without giving away answers.
   {
@@ -152,7 +154,7 @@ for (const t of Q.TOPICS) {
     if (!pq2.includes('Which company made the PlayStation 4 video game console?')) fail('Kinds should be made plain ("video game console").');
     if (!pq2.includes('Which company made the iPhone?')) fail('Everyday product names need no kind.');
     const sq2 = kindRows('stadiums', [['Lambeau Field', 'Green Bay', ['stadium']], ['Wembley Stadium', 'London', ['stadium']], ['Wrigley Field', 'Chicago', ['baseball park']], ['Soldier Field', 'Chicago2', ['stadium']], ['Fenway Park', 'Boston', ['baseball park']]]);
-    if (!sq2.includes('In which city is the stadium known as Lambeau Field?')) fail('Stadiums should say they are stadiums.');
+    if (!sq2.includes('In which city is the stadium Lambeau Field?')) fail('Stadiums should say they are stadiums, in plain English ("the stadium Lambeau Field").');
     if (!sq2.includes('In which city is Wembley Stadium?')) fail('A name that already says what it is needs no kind.');
   }
   // A country's adjective gives the country away ("Which of these countries uses the Cuban peso?").
@@ -162,6 +164,66 @@ for (const t of Q.TOPICS) {
       ['Which country uses the British pound?', 'United Kingdom'], ['Which country gave the world Scotch whisky?', 'United Kingdom'],
       ['Which country gave the world Thai curry?', 'Thailand'], ['Which country gave the world the Chinese lantern?', 'China']]) if (!gave(q, a)) fail(`Not caught as a giveaway: "${q}" -> ${a}`);
     if (gave('What is the capital of Cuba?', 'Havana')) fail('A normal question was wrongly flagged as a giveaway.');
+    // Shortened names, compound words, initials and years in titles.
+    for (const [q, a2, w2] of [['Which US city is nicknamed "Philly"?', 'Philadelphia', ['Boston', 'Chicago', 'Denver']],
+      ['In which month do Americans observe Juneteenth?', 'June', ['July', 'May', 'August']], ['What kind of animal is the catfish?', 'Fish', ['Bird', 'Mammal', 'Reptile']],
+      ['Which US city is nicknamed "NYC"?', 'New York City', ['Boston', 'Chicago', 'Denver']], ['In what year was the album "1989" by Taylor Swift released?', '1989', ['1991', '1987', '1990']]]) {
+      if (!Quality.check({ q, a: a2, w: w2, d: 3 }).length) fail(`Not caught as a giveaway: "${q}" -> ${a2}`);
+    }
+    for (const [q, a2, w2] of [['Which US city is nicknamed "The Windy City"?', 'Chicago', ['Boston', 'Denver', 'Seattle']], ['What kind of animal is the bald eagle?', 'Bird', ['Fish', 'Mammal', 'Reptile']],
+      ['Who was the 1st President of the United States?', 'George Washington', ['John Adams', 'Thomas Jefferson', 'James Madison']], ['In which month do Americans observe Labor Day?', 'September', ['October', 'August', 'May']],
+      ['Which franchise does the character Darth Vader come from?', 'Star Wars', ['Star Trek', 'Marvel', 'Harry Potter']]]) {
+      if (Quality.check({ q, a: a2, w: w2, d: 3 }).length) fail(`Wrongly flagged as a giveaway: "${q}"`);
+    }
+    // A city in a name gives away its state: the band Chicago.
+    // Wrong choices never repeat the question's own subject or contain/sit inside the answer.
+    for (let k = 0; k < 20; k++) {
+      const m1 = Q.make('Which of these celebrities has been married to Eleanor Roosevelt?', 'Franklin Delano Roosevelt', [['Eleanor Roosevelt', 'Pat Nixon', 'Laura Bush', 'Barbara Bush', 'Mamie Eisenhower']], 'Q1', 4, 'celebrity couples');
+      if (m1 && m1.w.includes('Eleanor Roosevelt')) fail('A question must not offer its own subject as a choice.');
+      const m2 = Q.make('Which company made the F-15 Eagle aircraft?', 'Boeing', [['Boeing Commercial Airplanes', 'Ford Motor Company', 'Mattel', 'Nintendo', 'Sony Group']], 'Q2', 4, 'products');
+      if (!m2 || m2.w.includes('Boeing Commercial Airplanes')) fail('"Boeing Commercial Airplanes" must not be a wrong choice when the answer is "Boeing".');
+    }
+    // Choices must be clearly different: never "Airbus Helicopters" next to "Airbus Commercial Aircraft".
+    if (!Quality.check({ q: 'Which company made the A340?', a: 'Airbus', w: ['Airbus Helicopters', 'Kamov', 'Berkshire Hathaway'], d: 2 }).length) fail('Two "Airbus" choices must be rejected.');
+    if (!Quality.check({ q: 'Who was married to George H. W. Bush?', a: 'Barbara Bush', w: ['Laura Bush', 'Pat Nixon', 'Nancy Reagan'], d: 2 }).length) fail('"Barbara Bush" and "Laura Bush" are too alike.');
+    if (Quality.check({ q: 'Who was the 6th President of the United States?', a: 'John Quincy Adams', w: ['John Tyler', 'James Monroe', 'Andrew Jackson'], d: 2 }).length) fail('Shared first names ("John") are fine.');
+    for (let k = 0; k < 20; k++) {
+      const m3 = Q.make('Which company made the 747?', 'Boeing', [['Airbus Helicopters', 'Airbus Commercial Aircraft', 'Airbus Defence and Space', 'Kamov', 'Mattel', 'Nintendo']], 'Q3', 3, 'products');
+      if (!m3 || m3.w.filter((x) => /Airbus/.test(x)).length > 1) fail('make() must pick clearly different wrong choices.');
+    }
+    // Towns and cities are named plainly: "In what year was Philadelphia founded?", not "the county seat known as".
+    const fy = []; Q.buildYears(Q.YEAR_TOPICS.find((t) => t.topic === 'founders'), [['Philadelphia', 1682, 'county seat'], ['Harvard University', 1636, 'private university'], ['Ford Motor Company', 1903, 'automobile manufacturer'], ['Boston', 1630, 'city'], ['Yale University', 1701, 'private university']]
+      .map(([n2, y, kl], i) => ({ item: W0 + 'FY' + i, itemLabel: n2, year: String(y), n: String(150 - i), kinds: kl })), fy);
+    if (fy.some((x) => x && /county seat|city known as/.test(x.q))) fail('Founding-year questions must not call a city "the county seat known as".');
+    if (Q.plain('Pecorino Romano PDO') !== 'Pecorino Romano' || Q.plain('association football') !== 'soccer') fail('Labels should be plain ("Pecorino Romano", "soccer").');
+    // Cars: the brand is left out of the model's name; generations of one model count once.
+    const carQ = []; Q.SPECIAL.find((x) => x.id === 'us cars').build([['Chevrolet Camaro', 'Chevrolet', 90], ['Chevrolet Camaro', 'Chevrolet', 40], ['Ford Mustang', 'Ford Motor Company', 95],
+      ['Jeep Wrangler', 'Jeep', 60], ['Dodge Charger', 'Dodge', 50], ['Cadillac Escalade', 'Cadillac', 45], ['Daewoo Lacetti', 'Chevrolet', 30], ['Tesla Model S', 'Tesla, Inc.', 80]]
+      .map(([n2, b, n], i) => ({ item: W0 + 'CR' + i, itemLabel: n2, brand: W0 + 'BR' + b.length, brandLabel: b, n: String(n) })), carQ);
+    if (!carQ.some((x) => x && x.q === 'Which car brand makes the Mustang?' && x.a === 'Ford')) fail('"Which car brand makes the Mustang?" (answer "Ford") was not built.');
+    if (carQ.some((x) => x && /Chevrolet Camaro|Lacetti/.test(x.q + x.w.join()))) fail('Car names must leave out the brand, and models named for another brand are skipped.');
+    if (carQ.filter((x) => x && x.q === 'Which car brand makes the Camaro?').length !== 1) fail('Generations of one model must give one question.');
+    // Athletes are people Wikidata describes as athletes, not presidents who played college football.
+    const athQ = []; Q.buildTopic(Q.TOPICS.find((t) => t.id === 'athletes'), [['Gerald Ford', 'president of the United States from 1974 to 1977', 'American football'],
+      ['Tom Brady', 'American football quarterback', 'American football'], ['Serena Williams', 'American tennis player', 'tennis'], ['Muhammad Ali', 'American boxer and activist', 'boxing'],
+      ['John Wayne', 'American actor (1907–1979)', 'American football'], ['Babe Ruth', 'American baseball player (1895–1948)', 'baseball'],
+      ['Shawn Michaels', 'American professional wrestler', 'American football'], ['Hulk Hogan', 'American professional wrestler', 'professional wrestling']]
+      .map(([n2, desc, sp], i) => ({ item: W0 + 'AT' + i, itemLabel: n2, itemDescription: desc, val: W0 + 'SP' + sp.length, valLabel: sp, n: String(200 - i), us: '1' })), athQ);
+    if (athQ.some((x) => x && /Gerald Ford|John Wayne/.test(x.q + x.w.join()))) fail('Presidents and actors who played college sports are not athletes.');
+    if (athQ.some((x) => x && /Shawn Michaels/.test(x.q + x.a + x.w.join()))) fail('Shawn Michaels is a wrestler: a "football" answer from Wikidata must be skipped.');
+    // Genres: every genre an artist has must be in one family (Jerry Garcia: rock, bluegrass, folk, R&B -> skipped).
+    const gq = []; Q.SPECIAL.find((x) => x.id === 'music genres').build([
+      ...[['Q45981', 'rhythm and blues'], ['Q45981', 'bluegrass music'], ['Q45981', 'psychedelic rock'], ['Q45981', 'folk rock']].map(([g, lbl], k) => ({ item: W0 + 'JG', itemLabel: 'Jerry Garcia', itemDescription: 'American guitarist and singer (1942–1995)', g: W0 + g, any: W0 + 'AN' + k, anyLabel: lbl, n: '120', enI: 'Jerry Garcia' })),
+      ...[['Q8341', 'jazz'], ['Q8341', 'swing music']].map(([g, lbl], k) => ({ item: W0 + 'CB', itemLabel: 'Count Basie', itemDescription: 'American jazz pianist and bandleader', g: W0 + g, any: W0 + 'AZ' + k, anyLabel: lbl, n: '90', enI: 'Count Basie' })),
+      ...[['Q83440', 'country music']].map(([g, lbl], k) => ({ item: W0 + 'MH', itemLabel: 'Merle Haggard', itemDescription: 'American country singer', g: W0 + g, any: W0 + 'AC' + k, anyLabel: lbl, n: '80', enI: 'Merle Haggard' })),
+      ...[['Q37073', 'pop music']].map(([g, lbl], k) => ({ item: W0 + 'BS', itemLabel: 'Brenda Song', itemDescription: 'American actress and singer', g: W0 + g, any: W0 + 'AP' + k, anyLabel: lbl, n: '85', enI: 'Brenda Song' }))], gq);
+    if (gq.some((x) => x && /Jerry Garcia|Brenda Song/.test(x.q))) fail('Artists with genres in several families, or known mainly as actors, get no genre question.');
+    if (!gq.some((x) => x && /Count Basie/.test(x.q) && x.a === 'Jazz')) fail('Count Basie should be asked about (Jazz).');
+    if (!athQ.some((x) => x && x.q === 'Which sport is Tom Brady best known for?' && x.a === 'football')) fail('"association football"/"American football" should read "soccer"/"football", and real athletes stay.');
+    const bandQ = []; Q.buildTopic(Q.TOPICS.find((t) => t.id === 'bands'), [['Chicago', 'Illinois', 'Chicago'], ['Eagles', 'California', 'Los Angeles'], ['Nirvana', 'Washington', 'Aberdeen'],
+      ['Aerosmith', 'Massachusetts', 'Boston'], ['R.E.M.', 'Georgia', 'Athens']].map(([n2, st, pl], i) => ({ item: W0 + 'BD' + i, itemLabel: n2, val: W0 + 'BS' + st.length + st[0], valLabel: st, n: String(100 - i), viaLabel: pl })), bandQ);
+    if (bandQ.some((x) => x && /^In which US state was Chicago/.test(x.q))) fail('The band Chicago (formed in Chicago) must be skipped.');
+    if (!bandQ.some((x) => x && x.q === 'In which US state were the Eagles formed?')) fail('Plural band names need "were the" ("were the Eagles").');
     const cur = []; Q.buildTopic(Q.TOPICS.find((t) => t.id === 'currencies'), [['Q241', 'Cuba', 'Cuban peso'], ['Q30', 'United States', 'United States dollar'], ['Q17', 'Japan', 'Japanese yen'],
       ['Q142', 'France', 'Euro'], ['Q145', 'United Kingdom', 'Pound sterling'], ['Q96', 'Mexico', 'Mexican peso']].map(([id, n, c]) => ({ item: W0 + id, itemLabel: n, val: W0 + 'CU' + c.length + c[0], valLabel: c, n: '200' })), cur);
     const cuba = cur.find((x) => x && x.q === 'What is the official currency of Cuba?');
@@ -184,13 +246,27 @@ for (const t of Q.TOPICS) {
     if (v.get('computer mouse') !== 1500 || v.get('Computer mouse') !== 1500) fail('Page views were not averaged or matched to the asked title.');
     if (v.get('Thomas Edison') !== 6000) fail('Page views from a continued request were lost.');
     if (v.has('Nothing here')) fail('A missing page should have no views.');
+    // If Wikipedia asks to wait longer than the time budget, give up at once (the game then keeps
+    // the Wikidata rating) instead of leaving "Update questions" running for hours.
+    let slow = 0; Q.console = { ...console, warn() {} }; // the failures below are expected
+    Q.fetch = async () => { slow++; return { ok: false, status: 429, headers: { get: () => '1000' } }; };
+    const t0 = Date.now();
+    return Q.fetchViews(Array.from({ length: 500 }, (_, i) => 'T' + i)).then(() => fail('Rate-limited page views should fail.'), () => {
+      if (slow > 1 || Date.now() - t0 > 2000) fail('Rate-limited page views must give up at once, not wait (' + slow + ' requests).');
+    });
+  }).then(() => {
+    // A Wikidata query whose connection drops is tried again (home Wi-Fi blips).
+    let tries = 0;
+    Q.fetch = async () => { if (++tries < 2) throw new TypeError('fetch failed'); return { ok: true, status: 200, json: async () => ({ results: { bindings: [{ a: { value: 'x' } }] } }) }; };
+    return Q.sparql('SELECT ?a WHERE { }').then((rows) => { if (rows.length !== 1) fail('A retried query lost its rows.'); },
+      (e) => fail('A dropped Wikidata connection should be retried, not fail: ' + e.message));
   }).catch((e) => fail('Fetching page views failed: ' + e.message)));
 }
 
 // 2. Every Wikidata topic must have a well-formed query and turn sample facts into valid questions.
 const W = 'http://www.wikidata.org/entity/';
 const uri = (v) => W + v;
-const word = (n, s) => { let w = ''; n += s * 1000; do { w = String.fromCharCode(98 + (n % 20)) + w; n = Math.floor(n / 20); } while (n); return w[0].toUpperCase() + w.slice(1) + 'o'; };
+const word = (n, s) => { let w = ''; n += s * 1000; do { w += String.fromCharCode(98 + (n % 20)); n = Math.floor(n / 20); } while (n); return w[0].toUpperCase() + w.slice(1) + 'o'; };
 // Queries that mark American subjects get every third subject marked American.
 function sampleRows(query, seed) {
   const rows = sampleRowsRaw(query, seed);
@@ -200,7 +276,7 @@ function sampleRowsRaw(query, seed) {
   if (query.includes('MIN(YEAR')) return Array.from({ length: 60 }, (_, i) => ({ item: uri('F' + i), itemLabel: word(i, seed), year: String(1950 + i), n: String(200 - i) }));
   if (query.includes('P246')) return Array.from({ length: 92 }, (_, i) => ({ item: uri('E' + i), itemLabel: word(i, seed), val: 'S' + word(i, seed + 1), num: String(i + 1) }));
   if (query.includes('P166')) return Array.from({ length: 60 }, (_, i) => ({ item: uri('N' + i), itemLabel: word(i, seed), prize: uri(['Q37922', 'Q35637', 'Q38104', 'Q44585'][i % 4]), year: String(1990 + i), n: String(200 - i) }));
-  if (query.includes('wd:Q49773')) return Array.from({ length: 120 }, (_, i) => ({ item: uri('SO' + (i % 60)), itemLabel: word(i % 60, seed) + ' march', top: uri(i % 3 ? 'Q273120' : 'Q49773'),
+  if (query.includes('VALUES ?top { wd:Q49773')) return Array.from({ length: 120 }, (_, i) => ({ item: uri('SO' + (i % 60)), itemLabel: word(i % 60, seed) + (i % 3 ? ' march' : ' movement'), top: uri(i % 3 ? 'Q273120' : 'Q49773'),
     n: String(120 - (i % 60)), year: String(1900 + (i % 60) * 2), place: uri('PL' + (i % 12)), placeLabel: word(i % 12, seed + 4), org: uri('OR' + (i % 60)), orgLabel: word(i % 60, seed + 6) }));
   if (query.includes('wdt:P837')) return Array.from({ length: 40 }, (_, i) => ({ item: uri('HO' + i), itemLabel: word(i, seed), day: uri('DY' + i),
     dayLabel: i % 3 ? 'first Monday of ' + ['January', 'May', 'September', 'November'][i % 4] : ['July', 'December', 'February', 'October'][i % 4] + ' ' + (1 + i), n: String(80 - i) }));
@@ -208,6 +284,8 @@ function sampleRowsRaw(query, seed) {
     const kinds = ['Q5003624', 'Q179700', 'Q570116', 'Q12518'];
     return Array.from({ length: 160 }, (_, i) => ({ item: uri('LC' + i), itemLabel: word(i, seed), cls: uri(kinds[i % 4]), city: uri('CY' + (i % 40)), cityLabel: word(i % 40, seed + 9), n: String(160 - i) }));
   }
+  if (query.includes('wdt:P1716')) { const B = ['Ford', 'Chevrolet', 'Dodge', 'Jeep', 'Cadillac', 'Chrysler', 'Lincoln', 'Tesla', 'Buick', 'Pontiac'];
+    return Array.from({ length: 200 }, (_, i) => ({ item: uri('CR' + i), itemLabel: B[i % 10] + ' ' + word(i, seed), brand: uri('BR' + (i % 10)), brandLabel: B[i % 10], n: String(70 - (i >> 2)) })); }
   if (query.includes('wdt:P1449')) return Array.from({ length: 120 }, (_, i) => ({ item: uri('NC' + (i >> 1)), itemLabel: word(i >> 1, seed), nick: 'The ' + word(i, seed + 3) + ' City', n: String(250 - i) }));
   if (query.includes('wdt:P737')) return Array.from({ length: 150 }, (_, i) => ({ item: uri('IN' + (i >> 1)), itemLabel: word(i >> 1, seed), n: String(200 - i), d1: String(1930 + ((i >> 1) % 60)),
     inf: uri('IF' + (i % 50)), infLabel: word(i % 50, seed + 5), in: String(150 - (i % 50)) }));
@@ -362,12 +440,32 @@ const MIN_FRESH_GAMES = 15;
         const last3 = new Set(history.slice(-3).flat());
         flat.forEach((x) => { total++; if (last3.has(x)) back++; });
         history.push(flat);
-        seenQ = [...seenQ, ...game.map((x) => x.q)].slice(-2000); seenS = [...seenS, ...game.flatMap((x) => Ladder.rememberOf(x))].slice(-160);
+        seenQ = [...seenQ, ...game.map((x) => x.q)].slice(-2000); seenS = [...seenS, ...game.flatMap((x) => Ladder.rememberOf(x))].slice(-Ladder.RECENT_MEMORY);
       }
     }
     if (twice > games * 0.02) fail(`${twice} of ${games} games used the same subject twice.`);
     if (back / total > 0.03) fail(`${(100 * back / total).toFixed(1)}% of subjects came back within 3 games.`);
     console.log(`Subjects: ${twice} of ${games} games used one twice; ${(100 * back / total).toFixed(1)}% came back within 3 games.`);
+  }
+
+  // A very common answer (in real data, "New York City" answers many city questions) must not keep
+  // coming back: here it answers a quarter of all city questions.
+  {
+    const skewed = sim.map((x) => ({ ...x })); let k = 0;
+    skewed.forEach((x) => { if (/^(In which city|Where did|Where is)/.test(x.q) && (k++) % 4 === 0 && !x.w.includes('New York City')) x.a = 'New York City'; });
+    let withNyc = 0, again = 0, games = 0;
+    for (let t = 0; t < 4; t++) {
+      let seenQ = [], seenS = []; const hist = [];
+      for (let g = 0; g < 20; g++, games++) {
+        const game = Ladder.pick(skewed, [], seenQ, seenS), has = game.some((x) => x.a === 'New York City');
+        if (has) { withNyc++; if (hist.slice(-3).some(Boolean)) again++; }
+        hist.push(has);
+        seenQ = [...seenQ, ...game.map((x) => x.q)].slice(-2000); seenS = [...seenS, ...game.flatMap((x) => Ladder.rememberOf(x))].slice(-Ladder.RECENT_MEMORY);
+      }
+    }
+    if (withNyc / games > 0.12) fail(`A very common answer appeared in ${Math.round(100 * withNyc / games)}% of games.`);
+    if (again > Math.max(1, withNyc * 0.1)) fail(`A very common answer came back within 3 games ${again} times.`);
+    console.log(`Common answers: "New York City" (a quarter of city questions) in ${Math.round(100 * withNyc / games)}% of games, back within 3 games ${again} times.`);
   }
 
   for (const [label, pool] of [['estimated', sim], ['real-world', simulate(0.6)]]) {

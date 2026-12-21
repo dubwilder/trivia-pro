@@ -35,7 +35,7 @@ const viewsFor = (fame, key) => Math.exp(Math.log(100) + ((Math.log(Math.max(fam
 const artistFame = (i) => fame(i, 800, 40, 220);
 const isUS = (topic, i) => String(((i * 37) % 100) < (US_SHARE[topic] || 0.25) * 100 ? 1 : 0);
 const W = 'http://www.wikidata.org/entity/';
-const word = (n, s) => { let w = ''; n += s * 1000; do { w = String.fromCharCode(98 + (n % 20)) + w; n = Math.floor(n / 20); } while (n); return w[0].toUpperCase() + w.slice(1) + 'o'; };
+const word = (n, s) => { let w = ''; n += s * 1000; do { w += String.fromCharCode(98 + (n % 20)); n = Math.floor(n / 20); } while (n); return w[0].toUpperCase() + w.slice(1) + 'o'; };
 // Fame of the i-th most famous of N subjects, between lo and hi (skewed: most subjects near lo).
 const fame = (i, N, lo, hi) => Math.max(1, Math.round(FAME_SCALE * Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * Math.pow(1 - i / N, 2.5))));
 
@@ -139,19 +139,20 @@ function simulate(scale = 1) {
       for (let i = 0; i < 40; i++) { const n = fame(i, 40, 8, 80), id = 'HO' + i; famous.set(id, n); const m = MONTHS[(i * 5) % 12];
         rows.push({ item: W + id, itemLabel: word(i, 960), day: W + 'DY' + i, dayLabel: i % 3 ? 'first Monday of ' + m : m + ' ' + (1 + (i % 28)), n: String(n) }); }
     } else if (s.id === 'us landmark cities') {
-      const kinds = [['Q5003624', 150], ['Q179700', 80], ['Q4989906', 150], ['Q570116', 400], ['Q12280', 80]];
+      // About as many as live Wikidata gives (December 2026): ~10 monuments, ~40 landmarks.
+      const kinds = [['Q5003624', 5], ['Q179700', 2], ['Q4989906', 3], ['Q11303', 25], ['Q12280', 8], ['Q570116', 8]];
       kinds.forEach(([cls, N], k) => { for (let i = 0; i < N; i++) { const n = fame(i, N, 20, 160), id = 'LC' + k + '_' + i; famous.set(id, n);
-        rows.push({ item: W + id, itemLabel: word(i, 965 + k), cls: W + cls, city: W + 'CY' + (i % 60), cityLabel: word(i % 60, 975), n: String(n) }); } });
+        rows.push({ item: W + id, itemLabel: word(i, 965 + k), cls: W + cls, city: W + 'CY' + ((i + k * 3) % 15), cityLabel: word((i + k * 3) % 15, 975), n: String(n) }); } });
     } else if (s.id === 'city nicknames') {
       for (let i = 0; i < 90; i++) { const n = fame(i, 90, 40, 260), id = 'NC' + i; famous.set(id, n);
         for (let j = 0; j < 1 + (i % 3); j++) rows.push({ item: W + id, itemLabel: word(i, 980), nick: 'The ' + word(i * 3 + j, 981) + ' City', n: String(n) }); }
     } else if (s.id === 'influences') {
       for (let i = 0; i < 300; i++) { const n = fame(i, 300, 40, 200), id = 'ART' + i; famous.set(id, n);
         for (let j = 0; j < 1 + (i % 3); j++) { const inf = (i * 7 + j * 13) % 300; rows.push({ item: W + id, itemLabel: word(i, 903), n: String(n), d1: String(1930 + (i % 70)), inf: W + 'ART' + inf, infLabel: word(inf, 903), in: String(artistFame(inf)) }); } }
-    } else if (s.id === 'us food') {
-      // American dishes, cheeses and drinks with a known place of creation.
-      [['Q746549', 150], ['Q10943', 25], ['Q40050', 60]].forEach(([kind, N], k) => { for (let i = 0; i < N; i++) { const n = fame(i, N, 10, 90), id = 'UF' + k + '_' + i; famous.set(id, n);
-        rows.push({ item: W + id, itemLabel: word(i, 940 + k), kind: W + kind, state: W + 'ST' + (i % 50), stateLabel: word(i % 50, 930), n: String(n) }); } });
+    } else if (s.id === 'us cars') {
+      const B = ['Ford', 'Chevrolet', 'Dodge', 'Jeep', 'Cadillac', 'Chrysler', 'Lincoln', 'Tesla', 'Buick', 'Pontiac'];
+      for (let i = 0; i < 280; i++) { const n = fame(i, 280, 12, 95), id = 'CR' + i; famous.set(id, n);
+        rows.push({ item: W + id, itemLabel: B[i % 10] + ' ' + word(i, 990), brand: W + 'BR' + (i % 10), brandLabel: B[i % 10], n: String(n) }); }
     } else if (s.id === 'drink makers') {
       for (let i = 0; i < 150; i++) { const n = fame(i, 150, 15, 120); famous.set('DK' + i, n); rows.push({ item: W + 'DK' + i, itemLabel: word(i, 945), val: W + 'CO' + (i % 25), valLabel: word(i % 25, 946), n: String(n) }); }
     } else if (s.id === 'us presidents') {

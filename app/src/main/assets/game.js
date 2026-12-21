@@ -21,48 +21,95 @@ const passes = (x) => {
   return !problems.length;
 };
 
-// Questions are saved on the device and the app starts with the saved set straight away.
-// It only downloads from Wikidata when "Update questions" is pressed; new questions are
-// used as each topic arrives, so you can keep playing while it updates.
+// Questions are saved on the device and the app starts with the saved set (or the set that came
+// with the app) straight away. It only downloads new ones when "Update questions" is pressed.
 let refreshing = false;
 const status = (text) => { $('status').textContent = text; };
 const countText = (pool) => `${pool.length.toLocaleString()} questions across ${new Set(pool.map((x) => x.topic)).size} topics`;
+
+// "Update questions" first downloads the ready-made set that GitHub builds every week from Wikidata
+// and Wikipedia, with the same code and checks as below (seconds). Only if that can't be reached does
+// the game build its questions from Wikidata itself, which takes much longer.
+const validSet = (d) => !!d && Array.isArray(d.pool) && d.pool.length >= 1000;
+async function downloadPrepared() {
+  const url = typeof QUESTIONS_URL === 'string' ? QUESTIONS_URL : '';
+  if (!url) return null;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+    const d = r.ok ? await r.json() : null;
+    return validSet(d) ? d : null;
+  } catch (e) { console.warn('Could not download the ready-made questions', e); return null; }
+  finally { clearTimeout(timer); }
+}
+// The set packed into the app when it was built, loaded only when needed.
+let bundled;
+function loadBundled() {
+  if (bundled !== undefined) return Promise.resolve(bundled);
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = 'bundled-questions.js';
+    s.onload = () => { bundled = validSet(window.BUNDLED_QUESTIONS) ? window.BUNDLED_QUESTIONS : null; window.BUNDLED_QUESTIONS = null; resolve(bundled); };
+    s.onerror = () => { bundled = null; resolve(null); };
+    document.head.appendChild(s);
+  });
+}
+// Saves a set for offline play; if the device can't hold it all, saves a large sample.
+function save(pool, date, time) {
+  const entry = { date, time, pool };
+  if (!store.set('pool', entry)) store.set('pool', { ...entry, pool: shuffle(pool).slice(0, 3000) });
+}
 
 async function refresh(update) {
   if (refreshing) return;
   const cached = store.get('pool');
   const saved = cached && Array.isArray(cached.pool) ? cached.pool : [];
   if (saved.length) live = saved;
+  const pack = await loadBundled();
+  // The set that came with the app is used when nothing newer has been saved (a fresh install, or
+  // after installing a newer version of the app).
+  const packNewer = pack && (!saved.length || Date.parse(pack.built) > (cached.time || 0));
   if (!update) {
+    if (packNewer) { live = pack.pool; status(`Ready: ${countText(live)}, built ${pack.date}`); return; }
     status(saved.length ? `Ready: ${countText(saved)}, last updated ${cached.date}`
-                        : 'No questions yet. Press "Update questions" to download them from Wikidata (needs internet).');
+                        : 'No questions yet. Press "Update questions" to download them (needs internet).');
     return;
   }
 
   refreshing = true;
-  $('update').disabled = true;
-  status('Updating questions from Wikidata… you can start playing');
-  // Saved questions from topics that haven't refreshed yet (or that fail) stay in play.
-  const keepOld = (finished) => saved.filter((x) => !finished.has(x.topic));
+  $('update').disabled = $('clear').disabled = true;
+  const base = packNewer ? pack.pool : saved;
+  status('Downloading the newest questions…');
+  const prepared = await downloadPrepared();
+  if (prepared) {
+    live = prepared.pool;
+    save(live, prepared.date, Date.parse(prepared.built) || Date.now());
+    refreshing = false;
+    $('update').disabled = $('clear').disabled = false;
+    status(`Updated: ${countText(live)}, built ${prepared.date}`);
+    return;
+  }
+
+  status('Building questions from Wikidata… this takes a while; you can start playing');
+  // Questions from topics that haven't refreshed yet (or that fail) stay in play.
+  const keepOld = (finished) => base.filter((x) => !finished.has(x.topic));
   const res = await loadLiveQuestions((done, total, sofar, finished, stage) => {
     live = [...sofar, ...keepOld(finished)];
     status(stage === 'views' ? `Checking how well known each subject is… ${done} of ${total}`
-                             : `Updating questions from Wikidata… ${done} of ${total} topics`);
+                             : `Building questions from Wikidata… ${done} of ${total} topics`);
   });
   refreshing = false;
-  $('update').disabled = false;
+  $('update').disabled = $('clear').disabled = false;
   if (res.loaded) {
     live = [...res.pool, ...keepOld(res.finished)];
     const now = new Date();
-    const entry = { date: now.toLocaleDateString(), time: now.getTime(), pool: live };
-    // Save everything for offline play; if the device can't hold it all, save a large sample.
-    if (!store.set('pool', entry)) store.set('pool', { ...entry, pool: shuffle(live).slice(0, 3000) });
-    status(`Updated ${entry.date} from Wikidata: ${countText(live)}`);
-  } else if (saved.length) {
-    live = saved;
-    status(`Couldn't reach Wikidata. Still using ${countText(saved)} from ${cached.date}`);
+    save(live, now.toLocaleDateString(), now.getTime());
+    status(`Updated ${now.toLocaleDateString()} from Wikidata: ${countText(live)}`);
+  } else if (base.length) {
+    live = base;
+    status(`Couldn't reach the internet. Still using ${countText(base)}`);
   } else {
-    status("Couldn't reach Wikidata. Check the internet connection, then press \"Update questions\" again.");
+    status("Couldn't reach the internet. Check the connection, then press \"Update questions\" again.");
   }
 }
 
@@ -77,7 +124,7 @@ const capitalize = (s) => {
   return first.toUpperCase() + s.slice(1);
 };
 
-const RECENT_SUBJECTS = 160;
+const RECENT_SUBJECTS = Ladder.RECENT_MEMORY || 240;
 function pickGame() {
   return Ladder.pick((live || []).filter(passes), [], store.get('seen') || [], store.get('seenSubjects') || [])
     .map((x) => ({ ...x, a: capitalize(x.a), w: x.w.map(capitalize) }));
@@ -85,6 +132,25 @@ function pickGame() {
 
 function show(screen) {
   ['title', 'play', 'end'].forEach((s) => { $(s).hidden = s !== screen; });
+}
+
+// "Clear questions" deletes the saved questions and the record of which ones were already asked, so
+// the next "Update questions" starts fresh. Best scores and settings are kept. "Cancel" is the
+// button in focus, so a stray press on the remote changes nothing.
+const QUESTION_KEYS = ['pool', 'seen', 'seenSubjects'];
+function clearQuestions() {
+  if (refreshing) { ask('Questions are downloading. Please wait until the update finishes.', [['OK', null]]); return; }
+  const cached = store.get('pool'), count = cached && Array.isArray(cached.pool) ? cached.pool.length : 0;
+  if (!count) { ask('There are no downloaded questions to clear.', [['OK', null]]); return; }
+  ask(`Clear all ${count.toLocaleString()} downloaded questions, and the list of ones you've already seen? Your best scores and settings are kept.`,
+    [['Clear questions', async () => {
+      QUESTION_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* storage unavailable */ } });
+      const pack = await loadBundled();
+      live = pack ? pack.pool : null;
+      status(pack ? `Questions cleared. Using the ${countText(live)} that came with the app (built ${pack.date}); press "Update questions" for the newest set.`
+                  : 'Questions cleared. Press "Update questions" to download a fresh set (needs internet).');
+      $('update').focus();
+    }], ['Cancel', null]]);
 }
 
 function start(newMode) {
@@ -95,7 +161,7 @@ function start(newMode) {
   if (questions.length < 15) {
     show('title');
     ask(refreshing ? 'Questions are still downloading. Please try again in a moment.'
-                   : 'There aren\'t enough questions yet. Press "Update questions" to download them from Wikidata (needs internet).',
+                   : 'There aren\'t enough questions yet. Press "Update questions" to download them (needs internet).',
         [['OK', null]]);
     return;
   }
@@ -164,7 +230,7 @@ function render() {
   state.hidden = [];
   const seen = store.get('seen') || [];
   store.set('seen', [...seen, q.q].slice(-2000));
-  // Subjects of about the last 7 games, so the next games favor other people and things.
+  // Subjects and answers of about the last 6 games, so the next games favor other people, things and answers.
   store.set('seenSubjects', [...(store.get('seenSubjects') || []), ...Ladder.rememberOf(q)].slice(-RECENT_SUBJECTS));
   Sound.question(state.level);
   $('level').textContent = `Question ${state.level + 1} of 15 · for ${PRIZES[state.level].toLocaleString()} points`;
@@ -417,6 +483,7 @@ $('menu').onclick = () => { show('title'); modeButton().focus(); };
 const soundLabel = () => { $('sound').textContent = 'Sound: ' + (Sound.on ? 'On' : 'Off'); };
 $('sound').onclick = () => { Sound.toggle(); soundLabel(); };
 $('update').onclick = () => refresh(true);
+$('clear').onclick = clearQuestions;
 $('exit').onclick = exitGame;
 $('exit2').onclick = exitGame;
 soundLabel();
