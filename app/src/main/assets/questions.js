@@ -317,7 +317,12 @@ async function sparql(query) {
         await wait(Math.min(60, Math.max(after, attempt || r.status === 500 ? 30 : 10)) * 1000);
         continue;
       }
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) {
+        // Include the start of the reply: Wikimedia explains refusals there.
+        let why = '';
+        try { why = (await r.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300); } catch (e) { /* no body */ }
+        throw new Error('HTTP ' + r.status + (why ? ': ' + why : ''));
+      }
       const data = await r.json();
       sparqlState.ok++;
       return data.results.bindings.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])));
